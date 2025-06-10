@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next"
-import { getAllPosts } from "@/lib/mdx"
+import { getAllPosts } from "@/lib/controllers/mdx"
 import { siteConfig } from "@/lib/config"
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
