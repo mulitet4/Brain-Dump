@@ -11,7 +11,6 @@ export const metadata: Metadata = {
 
 export default async function BlogPage() {
   const posts = await getAllPosts()
-  console.log("Posts: ",posts)
 
   return (
     <div className="container py-12">
