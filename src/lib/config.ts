@@ -47,15 +47,14 @@ export const pricingConfig = {
 }
 
 export const siteConfig = {
-  name: "Nextjs BP",
-  description: "A complete SaaS boilerplate for solopreneurs",
+  name: "Brain Dump",
+  description: "Your Brain Has Too Many Tabs Open. Offload clutter. Review later. Zero setup. Built for chaotic minds.",
   url: "https://aryanbuilds.com",
   author: "Aryan Builds",
   social: {
     twitter: "@mulitet4",
     github: "mulitet4",
-  },
-  ogImage: "https://aryanbuilds.com/og-image.png",
+  }
 }
 
 export const marketingConfig = {

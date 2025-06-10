@@ -1,67 +1,94 @@
+"use client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Brain, Zap, Tag, Star, ArrowRight, CheckCircle, Twitter, Globe } from "lucide-react"
+import { Brain, Zap, Tag, Star, CheckCircle } from "lucide-react"
+import { siteConfig } from "@/lib/config"
+import { useState } from "react"
 
 export default function LandingPage() {
+  const [email, setEmail] = useState("")
+  const [isLoading, setIsLoading] = useState(false)
+
+  const handleJoinWaitlist = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!email || isLoading) return
+
+    setIsLoading(true)
+    try {
+      const response = await fetch("/api/waitinglist/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      })
+
+      if (!response.ok) {
+        throw new Error("Failed to join waitlist")
+      }
+
+      setEmail("")
+      alert("Thanks for joining the waitlist!")
+    } catch (error) {
+      alert("Failed to join waitlist. Please try again.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800">
+    <div className="min-h-screen bg-background">
       {/* Navigation */}
       <nav className="container mx-auto px-4 py-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <Brain className="h-8 w-8 text-blue-600" />
-            <span className="text-xl font-semibold text-white">Thought Inbox</span>
+            <span className="text-xl font-semibold text-white">{siteConfig.name}</span>
           </div>
-          <Button variant="outline" size="sm" className="text-white border-white/20 hover:bg-white/10">
-            Sign In
-          </Button>
         </div>
       </nav>
 
       {/* Hero Section */}
       <section className="container mx-auto px-4 py-16 text-center">
         <div className="max-w-4xl mx-auto">
-          <h1 className="text-5xl md:text-6xl font-bold text-white mb-6 leading-tight">
-            Your Brain Has Too Many <span className="text-blue-600">Tabs Open</span>
+          <h1 className="text-5xl md:text-6xl font-bold text-foreground mb-6 leading-tight">
+            Your Brain Has Too Many <span className="text-primary">Tabs Open</span>
           </h1>
-          <p className="text-xl text-slate-300 mb-8 max-w-2xl mx-auto">
+          <p className="text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
             Offload clutter. Review later. Zero setup. Built for chaotic minds.
           </p>
-          <div className="flex flex-col sm:flex-row gap-4 max-w-md mx-auto">
+          <form onSubmit={handleJoinWaitlist} className="flex flex-col sm:flex-row gap-4 max-w-md mx-auto">
             <Input
               type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               placeholder="your@email.com"
-              className="flex-1 bg-white/10 border-white/20 text-white placeholder:text-slate-400"
+              className="flex-1 h-12"
             />
-            <Button size="lg" className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 text-lg">
-              👉 Get Early Access
-              <ArrowRight className="ml-2 h-5 w-5" />
+            <Button className="h-12" type="submit" size="lg" disabled={isLoading}>
+              {isLoading ? "Joining..." : "Join Waitlist"}
             </Button>
-          </div>
+          </form>
 
           {/* Mock Interface Preview */}
           <div className="mt-16 max-w-2xl mx-auto">
-            <Card className="shadow-2xl border-0 bg-slate-800/80 backdrop-blur">
+            <Card className="shadow-2xl border-0 bg-card/80 backdrop-blur">
               <CardContent className="p-6">
                 <div className="space-y-4">
-                  <div className="flex items-center space-x-2 p-3 bg-slate-700 rounded-lg border-2 border-dashed border-slate-600">
-                    <span className="text-slate-400">💭</span>
-                    <span className="text-slate-400 italic">Paste anything here... ideas, links, thoughts</span>
+                  <div className="flex items-center space-x-2 p-3 bg-accent rounded-lg border-2 border-dashed border-foreground/20">
+                    <span className="text-foreground/60">Paste anything here... ideas, links, thoughts</span>
                   </div>
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg border border-slate-600">
-                      <span className="text-sm text-slate-300">Build a better todo app for ADHD minds</span>
-                      <Badge variant="secondary">idea</Badge>
+                    <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-foreground/40">
+                      <span className="text-sm text-foreground">Build a better todo app for ADHD minds</span>
+                      <Badge variant="default">idea</Badge>
                     </div>
-                    <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg border border-slate-600">
-                      <span className="text-sm text-slate-300">https://linear.app - check out their design</span>
-                      <Badge variant="outline">link</Badge>
+                    <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-foreground/40">
+                      <span className="text-sm text-foreground">https://linear.app - check out their design</span>
+                      <Badge variant="default">link</Badge>
                     </div>
-                    <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg border border-slate-600">
-                      <span className="text-sm text-slate-300">Remember to email Sarah about the project</span>
-                      <Badge variant="secondary">note</Badge>
+                    <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-foreground/40">
+                      <span className="text-sm text-foreground">Remember to email Sarah about the project</span>
+                      <Badge variant="default">note</Badge>
                     </div>
                   </div>
                 </div>
@@ -76,7 +103,7 @@ export default function LandingPage() {
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-3xl font-bold text-white mb-6">Too many notes, links, and thoughts?</h2>
           <p className="text-lg text-slate-300 leading-relaxed">
-            We all drop ideas into Notes, Telegram, Notion, never to return. Thought Inbox gives your chaos a safe place
+            We all drop ideas into Notes, Telegram, Notion, never to return. Braindump gives your chaos a safe place
             to land — and helps you organize it later.
           </p>
         </div>
@@ -87,7 +114,7 @@ export default function LandingPage() {
         <div className="max-w-5xl mx-auto">
           <h2 className="text-3xl font-bold text-center text-white mb-12">How It Works</h2>
           <div className="grid md:grid-cols-3 gap-8">
-            <Card className="text-center border-0 shadow-lg bg-slate-800 border-slate-700">
+            <Card className="text-center border-0 shadow-lg ">
               <CardContent className="p-8">
                 <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
                   <Zap className="h-8 w-8 text-blue-600" />
@@ -99,7 +126,7 @@ export default function LandingPage() {
               </CardContent>
             </Card>
 
-            <Card className="text-center border-0 shadow-lg bg-slate-800 border-slate-700">
+            <Card className="text-center border-0 shadow-lg">
               <CardContent className="p-8">
                 <div className="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
                   <CheckCircle className="h-8 w-8 text-orange-600" />
@@ -111,7 +138,7 @@ export default function LandingPage() {
               </CardContent>
             </Card>
 
-            <Card className="text-center border-0 shadow-lg bg-slate-800 border-slate-700">
+            <Card className="text-center border-0 shadow-lg">
               <CardContent className="p-8">
                 <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
                   <Tag className="h-8 w-8 text-green-600" />
@@ -127,7 +154,7 @@ export default function LandingPage() {
       </section>
 
       {/* Features Preview */}
-      <section className="container mx-auto px-4 py-16 bg-slate-800/50">
+      <section className="container mx-auto px-4 py-16 bg-card rounded-xl">
         <div className="max-w-4xl mx-auto">
           <h2 className="text-3xl font-bold text-center text-white mb-12">Features That Actually Help</h2>
           <div className="grid md:grid-cols-2 gap-6">
@@ -193,14 +220,22 @@ export default function LandingPage() {
       {/* Waitlist */}
       <section className="container mx-auto px-4 py-16">
         <div className="max-w-2xl mx-auto text-center">
-          <Card className="border-0 shadow-2xl bg-gradient-to-br from-slate-800 to-slate-700">
+          <Card className="border-0 shadow-2xl bg-card">
             <CardContent className="p-12">
-              <h2 className="text-3xl font-bold text-white mb-4">Join the Chaos-Friendly Inbox</h2>
-              <p className="text-slate-300 mb-8">We&apos;ll only email when it&apos;s good.</p>
-              <div className="flex flex-col sm:flex-row gap-4 max-w-md mx-auto">
-                <Input type="email" placeholder="your@email.com" className="flex-1" />
-                <Button className="bg-blue-600 hover:bg-blue-700">Get Early Access</Button>
-              </div>
+              <h2 className="text-3xl font-bold text-foreground mb-4">Join the Chaos-Friendly Inbox</h2>
+              <p className="text-muted-foreground mb-8">We&apos;ll only email when it&apos;s good.</p>
+              <form onSubmit={handleJoinWaitlist} className="flex flex-col sm:flex-row gap-4 max-w-md mx-auto">
+                <Input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="your@email.com"
+                  className="flex-1"
+                />
+                <Button type="submit" disabled={isLoading}>
+                  {isLoading ? "Joining..." : "Get Early Access"}
+                </Button>
+              </form>
             </CardContent>
           </Card>
         </div>
@@ -212,44 +247,19 @@ export default function LandingPage() {
           <h2 className="text-2xl font-bold text-white mb-8">Follow the Journey</h2>
           <p className="text-slate-300 mb-6">Building in public, one chaotic thought at a time.</p>
           <div className="flex justify-center space-x-4">
-            <Button variant="outline" size="sm" className="text-white border-white/20 hover:bg-white/10">
-              <Twitter className="h-4 w-4 mr-2" />
-              @thoughtinbox
-            </Button>
-            <Button variant="outline" size="sm" className="text-white border-white/20 hover:bg-white/10">
-              <Globe className="h-4 w-4 mr-2" />
-              Indie Hackers
-            </Button>
+            <a href="https://x.com/@mulitet4" target="_blank" rel="noopener noreferrer">
+              <Button variant="outline" size="sm" className="text-white border-white/20 hover:bg-white/10">
+                Twitter: @mulitet4
+              </Button>
+            </a>
+            <a href="https://aryanbuilds.com" target="_blank" rel="noopener noreferrer">
+              <Button variant="outline" size="sm" className="text-white border-white/20 hover:bg-white/10">
+                aryanbuilds.com
+              </Button>
+            </a>
           </div>
         </div>
       </section>
-
-      {/* Footer */}
-      <footer className="border-t border-slate-700 bg-slate-800/80">
-        <div className="container mx-auto px-4 py-8">
-          <div className="flex flex-col md:flex-row justify-between items-center">
-            <div className="flex items-center space-x-2 mb-4 md:mb-0">
-              <Brain className="h-6 w-6 text-blue-600" />
-              <span className="font-semibold text-white">Thought Inbox</span>
-            </div>
-            <div className="flex space-x-6 text-sm text-slate-300">
-              <a href="#" className="hover:text-white">
-                Privacy
-              </a>
-              <a href="#" className="hover:text-white">
-                Terms
-              </a>
-              <a href="#" className="hover:text-white">
-                Twitter
-              </a>
-              <a href="#" className="hover:text-white">
-                Contact
-              </a>
-            </div>
-          </div>
-          <div className="text-center text-sm text-slate-500 mt-4">© 2024 Thought Inbox. Made for beautiful chaos.</div>
-        </div>
-      </footer>
     </div>
   )
 }
