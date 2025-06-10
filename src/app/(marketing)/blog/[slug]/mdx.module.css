@@ -1,0 +1,128 @@
+.mdx h1,
+.mdx h2,
+.mdx h3,
+.mdx h4,
+.mdx h5,
+.mdx h6 {
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.2rem;
+  scroll-margin-top: 100px;
+}
+
+.mdx {
+  max-width: 60vw;
+}
+
+.mdx h1 {
+  font-size: 2.5rem;
+}
+
+.mdx h2 {
+  font-size: 2rem;
+}
+
+.mdx h3 {
+  font-size: 1.75rem;
+}
+
+.mdx h4 {
+  font-size: 1.5rem;
+}
+
+.mdx h5 {
+  font-size: 1.25rem;
+}
+
+.mdx h6 {
+  font-size: 1rem;
+}
+
+.mdx p {
+  margin-bottom: 1.5em;
+  line-height: 1.75;
+}
+
+.mdx ul,
+.mdx ol {
+  margin-bottom: 1.5em;
+  padding-left: 1.5em;
+}
+
+.mdx ul li,
+.mdx ol li {
+  margin-bottom: 0.5em;
+}
+
+.mdx pre {
+  padding: 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 1.5em 0;
+}
+
+.mdx pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.9rem;
+  line-height: 1.8;
+}
+
+.mdx code {
+  background: rgba(115, 125, 140, 0.1);
+  padding: 0.2em 0.4em;
+  border-radius: 0.25rem;
+  font-size: 0.9em;
+}
+
+.mdx a {
+  color: #0070f3;
+  text-decoration: none;
+}
+
+.mdx a:hover {
+  text-decoration: underline;
+}
+
+.mdx img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 1.5em 0;
+}
+
+.mdx blockquote {
+  border-left: 4px solid #0070f3;
+  padding-left: 1rem;
+  margin: 1.5em 0;
+  font-style: italic;
+  color: #666;
+}
+
+.mdx table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.5em 0;
+}
+
+.mdx th,
+.mdx td {
+  border: 1px solid #ddd;
+  padding: 0.75rem;
+  text-align: left;
+}
+
+.mdx th {
+  background: #f5f5f5;
+}
+
+.mdx .line--highlighted {
+  background: rgba(255, 255, 0, 0.1);
+  border-left: 2px solid #0070f3;
+}
+
+.mdx .word--highlighted {
+  background: rgba(255, 255, 0, 0.2);
+  padding: 0.2em;
+  border-radius: 0.2em;
+}

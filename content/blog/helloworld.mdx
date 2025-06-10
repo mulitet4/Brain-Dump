@@ -1,0 +1,55 @@
+---
+title: My First Awesome Blog Post
+description: This is an example blog post demonstrating MDX capabilities in Next.js.
+date: 2025-06-10
+image: /blog/gdrive.png # Make sure this image path exists in your public folder
+authors: ["John Doe", "Jane Smith"]
+---
+
+# Welcome to My First Blog Post!
+
+This post is written in **MDX**, which lets us combine Markdown with React components.
+It's super cool for creating rich, interactive content.
+
+---
+
+## What is MDX?
+
+MDX is an exciting way to write content. It extends Markdown syntax to include JSX (JavaScript XML), allowing you to embed React components directly within your `.mdx` files.
+
+### Benefits of MDX:
+
+- **Interactivity:** Easily add interactive elements like charts, forms, or custom widgets right into your blog posts.
+- **Reusability:** Define components once and use them across multiple posts.
+- **Rich Content:** Go beyond static text and images to create dynamic experiences.
+
+Here's a simple example of a React component:
+
+<button>hello</button>
+
+This `Button` component would need to be defined in your `mdx-components.tsx` file to render correctly.
+
+---
+
+## Images in MDX
+
+You can include images just like in regular Markdown:
+
+![A beautiful sunset over mountains](/blog/gdrive.png)
+
+If you've configured your `mdx-components.tsx` to use Next.js's `Image` component for `<img>` tags, this image will automatically be optimized for performance.
+
+---
+
+## Code Blocks
+
+MDX also supports standard Markdown features like code blocks:
+
+```javascript
+// A simple JavaScript function
+function greet(name) {
+  console.log(`Hello, ${name}!`);
+}
+
+greet("World");
+```
