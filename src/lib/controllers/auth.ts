@@ -25,6 +25,21 @@ export const authOptions: NextAuthOptions = {
       clientSecret: process.env.GOOGLE_CLIENT_SECRET as string
     })
   ],
+  callbacks: {
+  async session({ session, token }) {
+    if (token && session.user) {
+      session.user.id = token.id; // Add userId to session
+      // Optionally, add other fields as needed
+    }
+    return session;
+  },
+  async jwt({ token, user }) {
+    if (user) {
+      token.id = user.id; // Store userId in the JWT
+    }
+    return token;
+  }
+}
 }
 
 export function getSession() {

@@ -11,7 +11,7 @@ export default function RootLayout({ children, }: { children: React.ReactNode; }
       <body className="flex flex-col min-h-screen font-sans antialiased bg-background dark">
         <NextAuthProvider>
           {children}
-          <Toaster position="top-center" richColors />
+          <Toaster position="bottom-right" />
         </NextAuthProvider>
         <Analytics />
       </body>

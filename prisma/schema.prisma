@@ -77,20 +77,52 @@ model VerificationToken {
 }
 
 model User {
-  id            String         @id @default(uuid())
-  name          String?
-  email         String         @unique
-  emailVerified DateTime?
-  image         String?
-  imageUrl      String?
-  jobTitle      String?
-  accounts      Account[]
-  sessions      Session[]
-  subscriptions Subscription[]
+  id                String         @id @default(uuid())
+  name              String?
+  email             String         @unique
+  emailVerified     DateTime?
+  image             String?
+  imageUrl          String?
+  about             String?        @db.Text
+  onboardingComplete Boolean       @default(false)
+  accounts          Account[]
+  sessions          Session[]
+  subscriptions     Subscription[]
+  categories        Category[]
+  notes             Note[]
 }
 
 model WaitingList {
   id        String   @id @default(uuid())
   email     String   @unique
   createdAt DateTime @default(now())
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String
+  description String?  @db.Text
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes       Note[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([name, userId])
+  @@index([userId])
+}
+
+model Note {
+  id         String    @id @default(uuid())
+  title      String
+  content    String    @db.Text
+  userId     String
+  categoryId String?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([categoryId])
 }
