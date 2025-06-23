@@ -67,3 +67,65 @@ export async function updateNoteCategory(noteId: string, categoryId: string, use
   });
 }
 
+export async function updateNoteContent(noteId: string, title: string, content: string, userId: string) {
+  return prisma.note.update({
+    where: {
+      id: noteId,
+      userId // Ensure the note belongs to the user
+    },
+    data: {
+      title,
+      content
+    },
+    include: {
+      category: true
+    }
+  });
+}
+
+export async function mergeNotes(noteIds: string[], userId: string, title?: string) {
+  // Get all notes
+  const notes = await prisma.note.findMany({
+    where: {
+      id: { in: noteIds },
+      userId
+    },
+    orderBy: {
+      createdAt: 'asc' // Get oldest first
+    }
+  });
+
+  if (notes.length === 0) {
+    throw new Error('No valid notes to merge');
+  }
+
+  // Merge the contents
+  const mergedContent = notes.map(note => note.content).join('\n\n---\n\n');
+  
+  // Use the first note's category or the first note with a category
+  const categoryId = notes.find(note => note.categoryId)?.categoryId || null;
+  
+  // Create a new note with merged content
+  const mergedNote = await prisma.note.create({
+    data: {
+      title: title || `Merged Note (${new Date().toLocaleDateString()})`,
+      content: mergedContent,
+      userId,
+      categoryId
+    },
+    include: {
+      category: true
+    }
+  });
+
+  // Delete the original notes
+  await prisma.note.deleteMany({
+    where: {
+      id: { in: noteIds },
+      userId
+    }
+  });
+
+  return mergedNote;
+}
+

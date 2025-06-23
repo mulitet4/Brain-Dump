@@ -57,9 +57,9 @@ function DraggableNote({
       ? "none" 
       : `translateY(${-offset}px) scale(${scale}) rotate(${rotation}deg)`,
     zIndex: total - index,
-    position: 'absolute',
+    position: 'absolute' as const,
     top: '40%',
-    left: 0,
+    left: '0%',
     width: '100%',
     transition: 'all 0.2s ease-out',
   };

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/controllers/auth';
-import { createNote, getNotes, deleteNote, updateNoteCategory } from '@/lib/controllers/notes';
+import { createNote, getNotes, deleteNote, updateNoteCategory, updateNoteContent, mergeNotes } from '@/lib/controllers/notes';
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -62,12 +62,34 @@ export async function PUT(req: NextRequest) {
   }
 
   try {
-    const { noteId, categoryId } = await req.json();
-    const note = await updateNoteCategory(noteId, categoryId, session.user.id);
-    return NextResponse.json(note);
+    const data = await req.json();
+    
+    // Handle different types of updates
+    if (data.operation === 'updateContent') {
+      const { noteId, title, content } = data;
+      const note = await updateNoteContent(noteId, title, content, session.user.id);
+      return NextResponse.json(note);
+    } 
+    else if (data.operation === 'merge') {
+      const { noteIds, title } = data;
+      const note = await mergeNotes(noteIds, session.user.id, title);
+      return NextResponse.json(note);
+    }
+    else if (data.operation === 'batchDelete') {
+      const { noteIds } = data;
+      // Delete multiple notes
+      await Promise.all(noteIds.map(id => deleteNote(id, session.user.id)));
+      return NextResponse.json({ success: true });
+    }
+    else {
+      // Default case - update category (for backward compatibility)
+      const { noteId, categoryId } = data;
+      const note = await updateNoteCategory(noteId, categoryId, session.user.id);
+      return NextResponse.json(note);
+    }
   } catch (error) {
-    console.error('Error updating note category:', error);
-    return NextResponse.json({ error: 'Failed to update note category' }, { status: 500 });
+    console.error('Error updating note:', error);
+    return NextResponse.json({ error: 'Failed to update note' }, { status: 500 });
   }
 }
 

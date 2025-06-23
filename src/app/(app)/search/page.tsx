@@ -2,10 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardContent, CardFooter } from "@/components/ui/card";
-import { Search, Loader2, X } from "lucide-react";
+import { Search, Loader2, X, Edit, Trash2, CheckSquare, Square, Save } from "lucide-react";
+import { GitMerge as MergeIcon } from "lucide-react";
 import { Note, Category } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,8 +15,11 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "sonner";
+import NoteEditor from "@/components/app/note-editor";
 
 interface NoteWithCategory extends Note {
   category: Category;
@@ -28,6 +33,7 @@ interface CategoryWithCount extends Category {
 
 export default function SearchPage() {
   const { data: session } = useSession();
+  const router = useRouter();
   const [notes, setNotes] = useState<NoteWithCategory[]>([]);
   const [categories, setCategories] = useState<CategoryWithCount[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -35,6 +41,13 @@ export default function SearchPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [previewNote, setPreviewNote] = useState<NoteWithCategory | null>(null);
+  const [editingNote, setEditingNote] = useState<NoteWithCategory | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [selectedNotes, setSelectedNotes] = useState<string[]>([]);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [mergeTitle, setMergeTitle] = useState("");
+  const [showMergeDialog, setShowMergeDialog] = useState(false);
+  // Editor state managed through the NoteEditor component now
 
   // Handle keyboard shortcuts
   useEffect(() => {
@@ -50,11 +63,17 @@ export default function SearchPage() {
         e.preventDefault();
         clearFilters();
       }
+      // Escape to exit select mode
+      if (e.key === "Escape" && isSelectMode) {
+        e.preventDefault();
+        setIsSelectMode(false);
+        setSelectedNotes([]);
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [searchQuery, selectedCategories]);
+  }, [searchQuery, selectedCategories, isSelectMode]);
 
   // Load notes and categories
   useEffect(() => {
@@ -87,6 +106,7 @@ export default function SearchPage() {
 
     loadData();
   }, [session?.user]);
+  // Editor content is now managed by the NoteEditor component
 
   const clearFilters = () => {
     setSearchQuery("");
@@ -104,15 +124,222 @@ export default function SearchPage() {
     return matchesSearch && matchesCategory;
   });
 
+  const handleNoteClick = (note: NoteWithCategory, e: React.MouseEvent) => {
+    if (isSelectMode) {
+      toggleNoteSelection(note.id);
+    } else {
+      setPreviewNote(note);
+    }
+  };
+
+  const toggleNoteSelection = (noteId: string) => {
+    setSelectedNotes(prev => 
+      prev.includes(noteId)
+        ? prev.filter(id => id !== noteId)
+        : [...prev, noteId]
+    );
+  };
+  
+  const handleEditNote = () => {
+    if (previewNote) {
+      setEditingNote(previewNote);
+      setPreviewNote(null);
+    }
+  };
+
+  const toggleSelectMode = () => {
+    if (isSelectMode) {
+      setSelectedNotes([]);
+    }
+    setIsSelectMode(!isSelectMode);
+  };
+  const handleSaveEdit = async (title: string, content: string, noteId?: string) => {
+    if (!editingNote) return;
+    
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/notes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: 'updateContent',
+          noteId: noteId || editingNote.id,
+          title,
+          content
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to update note");
+      }
+
+      const updatedNote = await response.json();
+      setNotes(notes.map(note => note.id === editingNote.id ? updatedNote : note));
+      toast.success("Note updated successfully");
+      setEditingNote(null);
+    } catch (error) {
+      console.error("Error updating note:", error);
+      toast.error("Failed to update note");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedNotes.length === 0) return;
+
+    try {
+      const response = await fetch("/api/notes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: 'batchDelete',
+          noteIds: selectedNotes,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to delete notes");
+      }
+
+      // Remove the deleted notes from the state
+      setNotes(notes.filter(note => !selectedNotes.includes(note.id)));
+      toast.success(`${selectedNotes.length} note${selectedNotes.length > 1 ? 's' : ''} deleted`);
+      setSelectedNotes([]);
+      setIsSelectMode(false);
+    } catch (error) {
+      console.error("Error deleting notes:", error);
+      toast.error("Failed to delete notes");
+    }
+  };
+
+  const handleMergeNotes = async () => {
+    if (selectedNotes.length < 2) {
+      toast.error("Select at least 2 notes to merge");
+      return;
+    }
+    
+    setShowMergeDialog(true);
+  };
+
+  const confirmMergeNotes = async () => {
+    try {
+      const response = await fetch("/api/notes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: 'merge',
+          noteIds: selectedNotes,
+          title: mergeTitle || `Merged Note (${new Date().toLocaleDateString()})`,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to merge notes");
+      }
+
+      const mergedNote = await response.json();
+      
+      // Remove the merged notes and add the new one
+      setNotes([
+        mergedNote,
+        ...notes.filter(note => !selectedNotes.includes(note.id))
+      ]);
+      
+      toast.success("Notes merged successfully");
+      setSelectedNotes([]);
+      setIsSelectMode(false);
+      setShowMergeDialog(false);
+      setMergeTitle("");
+    } catch (error) {
+      console.error("Error merging notes:", error);
+      toast.error("Failed to merge notes");
+    }
+  };
+  // Editor functionality is now handled by the NoteEditor component
+
   if (isLoading) {
     return <LoadingState />;
+  }
+  // Show the editor if a note is being edited
+  if (editingNote) {
+    return (
+      <NoteEditor
+        initialContent={editingNote.content}
+        noteId={editingNote.id}
+        onSave={handleSaveEdit}
+        onCancel={() => setEditingNote(null)}
+        isSaving={isSaving}
+      />
+    );
   }
 
   return (
     <div className="min-h-screen bg-background/95 p-6 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
+        {/* Action bar for selected notes */}
+        {isSelectMode && selectedNotes.length > 0 && (
+          <div className="sticky top-0 z-10 p-4 bg-background/90 backdrop-blur-sm border border-border rounded-md shadow-md animate-in fade-in slide-in-from-top duration-300">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center">
+                <span className="font-medium mr-2">
+                  {selectedNotes.length} note{selectedNotes.length !== 1 ? 's' : ''} selected
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={() => setSelectedNotes([])}
+                  className="text-muted-foreground"
+                >
+                  Clear selection
+                </Button>
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={handleMergeNotes} 
+                  disabled={selectedNotes.length < 2}
+                  className="text-primary"
+                >
+                  <MergeIcon className="h-4 w-4 mr-2" />
+                  Merge
+                </Button>
+                <Button 
+                  variant="destructive" 
+                  size="sm" 
+                  onClick={handleBatchDelete}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Delete
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="mb-6">
-          <h1 className="text-2xl font-semibold mb-2">Search Notes</h1>
+          <div className="flex justify-between items-center">
+            <h1 className="text-2xl font-semibold mb-2">Search Notes</h1>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleSelectMode}
+              className="flex items-center gap-1"
+            >
+              {isSelectMode ? (
+                <>
+                  <X className="h-4 w-4" />
+                  <span>Cancel Selection</span>
+                </>
+              ) : (
+                <>
+                  <CheckSquare className="h-4 w-4" />
+                  <span>Select Notes</span>
+                </>
+              )}
+            </Button>
+          </div>
           <p className="text-muted-foreground">
             Find your notes by searching through titles, content, and categories.
             Press{" "}
@@ -205,17 +432,39 @@ export default function SearchPage() {
           {filteredNotes.map((note) => (
             <Card
               key={note.id}
-              className="group relative hover:shadow-lg transition-all cursor-pointer"
-              onClick={() => setPreviewNote(note)}
+              className={`group relative hover:shadow-lg transition-all ${
+                isSelectMode ? "cursor-default" : "cursor-pointer"
+              } ${selectedNotes.includes(note.id) ? "border-primary ring-1 ring-primary" : ""}`}
+              onClick={(e) => handleNoteClick(note, e)}
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  setPreviewNote(note);
+                  if (isSelectMode) {
+                    toggleNoteSelection(note.id);
+                  } else {
+                    setPreviewNote(note);
+                  }
                 }
               }}
               role="article"
             >
+              {isSelectMode && (
+                <div 
+                  className="absolute top-2 left-2 z-10"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleNoteSelection(note.id);
+                  }}
+                >
+                  {selectedNotes.includes(note.id) ? (
+                    <CheckSquare className="h-5 w-5 text-primary" />
+                  ) : (
+                    <Square className="h-5 w-5 text-muted-foreground" />
+                  )}
+                </div>
+              )}
+              
               <CardContent className="h-full p-4 flex flex-col justify-between">
                 <p className="text-foreground/90 font-medium line-clamp-2">
                   {note.content}
@@ -233,8 +482,6 @@ export default function SearchPage() {
                 </p>
                 </div>
               </CardContent>
-              {/* <CardFooter className="border-2">
-              </CardFooter> */}
             </Card>
           ))}
         </div>
@@ -277,6 +524,50 @@ export default function SearchPage() {
                 ))}
               </div>
             </div>
+            <DialogFooter className="mt-4">
+              <Button variant="outline" onClick={() => setPreviewNote(null)}>
+                Cancel
+              </Button>
+              <Button onClick={handleEditNote}>
+                <Edit className="h-4 w-4 mr-2" />
+                Edit Note
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Merge Notes Dialog */}
+        <Dialog open={showMergeDialog} onOpenChange={setShowMergeDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Merge Notes</DialogTitle>
+            </DialogHeader>
+            <div className="py-4">
+              <p className="mb-4 text-sm text-muted-foreground">
+                You are about to merge {selectedNotes.length} notes into a single note.
+                This action cannot be undone.
+              </p>
+              <div className="space-y-2">
+                <label htmlFor="merge-title" className="text-sm font-medium">
+                  Title for merged note (optional)
+                </label>
+                <Input
+                  id="merge-title"
+                  placeholder="Enter title for the merged note"
+                  value={mergeTitle}
+                  onChange={(e) => setMergeTitle(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowMergeDialog(false)}>
+                Cancel
+              </Button>
+              <Button onClick={confirmMergeNotes}>
+                <MergeIcon className="h-4 w-4 mr-2" />
+                Merge Notes
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>

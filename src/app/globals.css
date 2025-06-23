@@ -100,3 +100,46 @@
 .editor-content {
   @apply prose max-w-none focus:outline-none;
 }
+
+@layer components {
+  /* Editor styles */
+  .editor-content {
+    @apply outline-none;
+  }
+
+  .editor-transition {
+    @apply transition-colors duration-200;
+  }
+
+  .editor-content h1 {
+    @apply text-2xl font-bold mb-4;
+  }
+
+  .editor-content h2 {
+    @apply text-xl font-semibold mb-3;
+  }
+
+  .editor-content p {
+    @apply mb-2;
+  }
+
+  .editor-content ul {
+    @apply list-disc pl-6 mb-4;
+  }
+
+  .editor-content ol {
+    @apply list-decimal pl-6 mb-4;
+  }
+
+  .editor-content ul[data-type="taskList"] {
+    @apply list-none pl-2 mb-4;
+  }
+
+  .editor-content ul[data-type="taskList"] li {
+    @apply flex items-start gap-2 mb-1;
+  }
+
+  .editor-content ul[data-type="taskList"] li > label {
+    @apply mt-1;
+  }
+}
