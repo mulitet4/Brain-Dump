@@ -81,19 +81,17 @@ export default function NoteEditor({
   const toggleItalic = () => {
     editor?.chain().focus().toggleItalic().run()
   }
-
   const addTaskList = () => {
     editor?.chain().focus().toggleTaskList().run()
   }
-
+  
   const handleSave = async () => {
     if (!editor || isSaving) return;
     
-    // Extract the first line as title, fallback to "Untitled Note"
-    const title = editor.getText().split('\n')[0].trim() || "Untitled Note";
     const content = editor.getText();
-    
-    await onSave(title, content, noteId);
+    // Use a timestamp for the backend title field (not displayed in UI)
+    const timestamp = new Date().toLocaleString();
+    await onSave(timestamp, content, noteId);
   };
 
   return (

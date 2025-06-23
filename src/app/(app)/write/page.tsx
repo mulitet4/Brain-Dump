@@ -6,16 +6,20 @@ import NoteEditor from "@/components/app/note-editor"
 
 export default function WritePage() {
   const [isSaving, setIsSaving] = useState(false);
-  const handleSaveNote = async (title: string, content: string) => {
+  
+  const handleSaveNote = async (_title: string, content: string) => {
     setIsSaving(true);
     try {
+      // Get timestamp for note identification
+      const timestamp = new Date().toLocaleString();
+      
       const response = await fetch('/api/notes', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          title,
+          title: timestamp, // Use timestamp in place of title
           content,
         }),
       });

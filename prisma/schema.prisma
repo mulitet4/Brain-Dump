@@ -101,7 +101,6 @@ model WaitingList {
 model Category {
   id          String   @id @default(uuid())
   name        String
-  description String?  @db.Text
   userId      String
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   notes       Note[]

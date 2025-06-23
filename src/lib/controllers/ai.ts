@@ -1,5 +1,6 @@
 import { generateText } from 'ai';
 import { openai } from '@ai-sdk/openai';
+import { google } from '@ai-sdk/google';
 import prisma from './prisma';
 
 /**
@@ -40,7 +41,6 @@ export async function organizeNotesWithAI(userId: string) {
       select: {
         id: true, 
         name: true,
-        description: true
       }
     });
 
@@ -51,7 +51,6 @@ export async function organizeNotesWithAI(userId: string) {
       uncategorizedCategory = await prisma.category.create({
         data: {
           name: "Uncategorized",
-          description: "Notes that haven't been categorized yet",
           userId: userId
         }
       });
@@ -97,7 +96,6 @@ export async function organizeNotesWithAI(userId: string) {
             targetCategory = await prisma.category.create({
               data: {
                 name: categoryName,
-                description: parsed.categoryDescription || `Notes about ${categoryName}`,
                 userId: userId
               }
             });
@@ -160,4 +158,80 @@ Respond in JSON format only:
   "categoryDescription": "Brief description of this category"
 }
 `;
+}
+
+/**
+ * Searches through notes using AI
+ * @param notes Array of notes to search through
+ * @param query User's search query
+ * @returns Filtered array of notes that match the query
+ */
+export async function searchNotesWithAI(notes: any[], query: string) {
+  try {
+    if (!notes.length) {
+      return [];
+    }
+
+    // Prepare notes data for the prompt
+    const notesData = notes.map(note => ({
+      id: note.id,
+      content: note.content,
+      category: note.category?.name || 'Uncategorized'
+    }));
+
+    // Create a prompt for the AI
+    const prompt = `
+You are an assistant helping to search through a collection of notes.
+Given the search query: "${query}"
+
+Please analyze these notes and return ONLY the IDs of notes that are relevant to the query:
+
+${JSON.stringify(notesData, null, 2)}
+
+Return your answer as a JSON array with ONLY the IDs of relevant notes. If no notes match, return an empty array.
+Example: ["note-id-1", "note-id-3"]
+`;
+
+    // Use Vercel AI SDK to search the notes
+    const { text: result } = await generateText({
+      model: google('gemini-2.0-flash'),
+      messages: [
+        {
+          role: "system",
+          content: "You are a search assistant that finds relevant notes based on user queries."
+        },
+        {
+          role: "user",
+          content: prompt
+        }
+      ],
+      temperature: 0.1,
+      maxTokens: 500
+    });
+
+    if (!result) return [];
+
+    // Parse AI response to get relevant note IDs
+    let relevantNoteIds: string[] = [];
+    try {
+      relevantNoteIds = JSON.parse(result);
+      
+      // Ensure we got an array
+      if (!Array.isArray(relevantNoteIds)) {
+        console.error("AI returned non-array response:", result);
+        return [];
+      }
+    } catch (error) {
+      console.error("Failed to parse AI search response:", error, result);
+      return [];
+    }
+
+    // Return the filtered notes
+    return notes.filter(note => relevantNoteIds.includes(note.id));
+    
+  } catch (error) {
+    console.error("AI search error:", error);
+    // If AI search fails, return empty array
+    return [];
+  }
 }

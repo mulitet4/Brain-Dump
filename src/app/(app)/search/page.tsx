@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardContent, CardFooter } from "@/components/ui/card";
-import { Search, Loader2, X, Edit, Trash2, CheckSquare, Square, Save } from "lucide-react";
+import { Search, Loader2, X, Edit, Trash2, CheckSquare, Square, Save, MoreHorizontal } from "lucide-react";
 import { GitMerge as MergeIcon } from "lucide-react";
 import { Note, Category } from "@prisma/client";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,21 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import NoteEditor from "@/components/app/note-editor";
+import { motion } from "framer-motion";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+  ContextMenuSeparator,
+} from "@/components/ui/context-menu";
 
 interface NoteWithCategory extends Note {
   category: Category;
@@ -34,9 +49,11 @@ interface CategoryWithCount extends Category {
 export default function SearchPage() {
   const { data: session } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [notes, setNotes] = useState<NoteWithCategory[]>([]);
+  const [filteredNotes, setFilteredNotes] = useState<NoteWithCategory[]>([]);
   const [categories, setCategories] = useState<CategoryWithCount[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => searchParams?.get("q") || "");
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -45,10 +62,17 @@ export default function SearchPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [selectedNotes, setSelectedNotes] = useState<string[]>([]);
   const [isSelectMode, setIsSelectMode] = useState(false);
-  const [mergeTitle, setMergeTitle] = useState("");
-  const [showMergeDialog, setShowMergeDialog] = useState(false);
-  // Editor state managed through the NoteEditor component now
-
+  const [mergeTitle, setMergeTitle] = useState("");  const [showMergeDialog, setShowMergeDialog] = useState(false);
+  const [isAISearch, setIsAISearch] = useState(false);
+  
+  const clearFilters = useCallback(() => {
+    setSearchQuery("");
+    setSelectedCategories([]);
+    setFilteredNotes(notes);
+    setIsAISearch(false);
+    router.push('/search');
+  }, [notes, router]);
+  
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -73,7 +97,7 @@ export default function SearchPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [searchQuery, selectedCategories, isSelectMode]);
+  }, [searchQuery, selectedCategories, isSelectMode, clearFilters]);
 
   // Load notes and categories
   useEffect(() => {
@@ -95,6 +119,15 @@ export default function SearchPage() {
 
           setNotes(notesData);
           setCategories(categoriesData);
+          
+          // Apply search query from URL if present
+          if (searchParams?.get("q")) {
+            const query = searchParams.get("q") || "";
+            setSearchQuery(query);
+            filterNotes(notesData, query, []);
+          } else {
+            setFilteredNotes(notesData);
+          }
         } catch (error) {
           console.error("Error loading data:", error);
           setError("Failed to load data");
@@ -104,25 +137,64 @@ export default function SearchPage() {
       }
     };
 
-    loadData();
-  }, [session?.user]);
+    loadData();  }, [session?.user, searchParams]);
   // Editor content is now managed by the NoteEditor component
-
-  const clearFilters = () => {
-    setSearchQuery("");
-    setSelectedCategories([]);
+  // Handle AI search
+  const handleAISearch = async (query: string) => {
+    if (!query.trim()) {
+      setIsAISearch(false);
+      filterNotes(notes, searchQuery, selectedCategories);
+      return;
+    }
+    
+    setIsLoading(true);
+    
+    try {
+      const response = await fetch("/api/ai/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query }),
+      });
+      
+      if (!response.ok) {
+        throw new Error("Failed to search notes");
+      }
+      
+      const results = await response.json();
+      setFilteredNotes(results);
+      setIsAISearch(true);
+    } catch (error) {
+      console.error("Error during AI search:", error);
+      toast.error("AI search failed. Showing regular results instead.");
+      setIsAISearch(false);
+      filterNotes(notes, searchQuery, selectedCategories);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Filter notes based on search query and selected categories
-  const filteredNotes = notes.filter((note) => {
-    const matchesSearch =
-      note.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      note.title.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory =
-      selectedCategories.length === 0 ||
-      selectedCategories.includes(note.categoryId);
-    return matchesSearch && matchesCategory;
-  });
+  const filterNotes = (notesToFilter: NoteWithCategory[], query: string, categories: string[]) => {
+    const filtered = notesToFilter.filter((note) => {
+      const matchesSearch = !query.trim() || 
+        note.content.toLowerCase().includes(query.toLowerCase());
+      
+      const matchesCategory =
+        categories.length === 0 ||
+        (note.categoryId && categories.includes(note.categoryId));
+      
+      return matchesSearch && matchesCategory;
+    });
+    
+    setFilteredNotes(filtered);
+  };
+
+  // Update filtered notes when search query or selected categories change
+  useEffect(() => {
+    if (!isAISearch) {
+      filterNotes(notes, searchQuery, selectedCategories);
+    }
+  }, [searchQuery, selectedCategories, notes, isAISearch]);
 
   const handleNoteClick = (note: NoteWithCategory, e: React.MouseEvent) => {
     if (isSelectMode) {
@@ -132,6 +204,12 @@ export default function SearchPage() {
     }
   };
 
+  // Helper function to get excerpt from note content
+  const getNoteExcerpt = (content: string, maxLength = 150) => {
+    if (content.length <= maxLength) return content;
+    return content.substring(0, maxLength) + '...';
+  };
+  
   const toggleNoteSelection = (noteId: string) => {
     setSelectedNotes(prev => 
       prev.includes(noteId)
@@ -153,18 +231,20 @@ export default function SearchPage() {
     }
     setIsSelectMode(!isSelectMode);
   };
-  const handleSaveEdit = async (title: string, content: string, noteId?: string) => {
+  const handleSaveEdit = async (_title: string, content: string, noteId?: string) => {
     if (!editingNote) return;
     
     setIsSaving(true);
     try {
+      const timestamp = new Date().toLocaleString();
+      
       const response = await fetch("/api/notes", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           operation: 'updateContent',
           noteId: noteId || editingNote.id,
-          title,
+          title: timestamp,
           content
         }),
       });
@@ -175,6 +255,12 @@ export default function SearchPage() {
 
       const updatedNote = await response.json();
       setNotes(notes.map(note => note.id === editingNote.id ? updatedNote : note));
+      
+      // Update filtered notes as well
+      setFilteredNotes(filteredNotes.map(note => 
+        note.id === editingNote.id ? updatedNote : note
+      ));
+      
       toast.success("Note updated successfully");
       setEditingNote(null);
     } catch (error) {
@@ -261,6 +347,7 @@ export default function SearchPage() {
   if (isLoading) {
     return <LoadingState />;
   }
+
   // Show the editor if a note is being edited
   if (editingNote) {
     return (
@@ -316,63 +403,47 @@ export default function SearchPage() {
               </div>
             </div>
           </div>
-        )}
-
-        <div className="mb-6">
-          <div className="flex justify-between items-center">
-            <h1 className="text-2xl font-semibold mb-2">Search Notes</h1>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={toggleSelectMode}
-              className="flex items-center gap-1"
-            >
-              {isSelectMode ? (
-                <>
-                  <X className="h-4 w-4" />
-                  <span>Cancel Selection</span>
-                </>
-              ) : (
-                <>
-                  <CheckSquare className="h-4 w-4" />
-                  <span>Select Notes</span>
-                </>
-              )}
-            </Button>
-          </div>
-          <p className="text-muted-foreground">
-            Find your notes by searching through titles, content, and categories.
-            Press{" "}
-            <kbd className="px-2 py-0.5 text-xs rounded-md bg-muted">
-              Ctrl K
-            </kbd>{" "}
-            to search.
-          </p>
-        </div>
-
-        {/* Search and Category Filters */}
+        )}        {/* Search and Category Filters */}
         <div className="flex flex-col space-y-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="search-input"
-              placeholder="Search notes... (Ctrl + K)"
-              className="pl-9 pr-9"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search notes"
-            />
-            {(searchQuery || selectedCategories.length > 0) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 p-0"
-                onClick={clearFilters}
-                aria-label="Clear filters"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            )}
+          <div className="flex items-center space-x-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
+              <Input
+                id="search-input"
+                placeholder="Search notes or ask a question... (Ctrl + K)"
+                className="pl-10 pr-10"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    handleAISearch(searchQuery);
+                  }
+                }}
+                aria-label="Search notes"
+              />
+              {(searchQuery || selectedCategories.length > 0 || isAISearch) && (
+                <button
+                  onClick={clearFilters}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear search"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+            <Button 
+              onClick={() => handleAISearch(searchQuery)}
+              variant="default" 
+              size="sm" 
+              disabled={isLoading || !searchQuery.trim()}
+            >
+              {isLoading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Search className="mr-2 h-4 w-4" />
+              )}
+              AI Search
+            </Button>
           </div>
 
           {/* Categories filter */}
@@ -396,6 +467,7 @@ export default function SearchPage() {
                       ? prev.filter((id) => id !== category.id)
                       : [...prev, category.id]
                   );
+                  setIsAISearch(false); // Disable AI search when selecting categories
                 }}
                 role="checkbox"
                 aria-checked={selectedCategories.includes(category.id)}
@@ -421,77 +493,136 @@ export default function SearchPage() {
           <p className="text-sm text-destructive mt-2" role="alert">
             {error}
           </p>
-        )}
-
-        {/* Notes Grid */}
+        )}        {/* Bento Grid Layout */}
         <div
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+          className="grid auto-rows-[minmax(180px,auto)] grid-cols-1 md:grid-cols-3 gap-4"
           role="feed"
           aria-label="Notes list"
         >
-          {filteredNotes.map((note) => (
-            <Card
-              key={note.id}
-              className={`group relative hover:shadow-lg transition-all ${
-                isSelectMode ? "cursor-default" : "cursor-pointer"
-              } ${selectedNotes.includes(note.id) ? "border-primary ring-1 ring-primary" : ""}`}
-              onClick={(e) => handleNoteClick(note, e)}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  if (isSelectMode) {
-                    toggleNoteSelection(note.id);
-                  } else {
-                    setPreviewNote(note);
-                  }
-                }
-              }}
-              role="article"
-            >
-              {isSelectMode && (
-                <div 
-                  className="absolute top-2 left-2 z-10"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleNoteSelection(note.id);
-                  }}
-                >
-                  {selectedNotes.includes(note.id) ? (
-                    <CheckSquare className="h-5 w-5 text-primary" />
-                  ) : (
-                    <Square className="h-5 w-5 text-muted-foreground" />
-                  )}
-                </div>
-              )}
-              
-              <CardContent className="h-full p-4 flex flex-col justify-between">
-                <p className="text-foreground/90 font-medium line-clamp-2">
-                  {note.content}
-                </p>
-                <div className="pt-4 w-full flex justify-between items-start">
-                  <Badge variant="secondary">
-                    {note.category?.name || "Uncategorized"}
-                  </Badge>
-                <p className="text-sm text-muted-foreground">
-                  {new Date(note.createdAt).toLocaleDateString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+          {filteredNotes.map((note, index) => {
+            // Make some notes span multiple columns/rows for bento grid layout
+            const isWide = index % 5 === 0; // Every 5th note is wide
+            const isTall = index % 7 === 0; // Every 7th note is tall
+            
+            return (              <motion.div
+                key={note.id}
+                className={`${isWide ? 'md:col-span-2' : ''} ${isTall ? 'row-span-2' : ''}`}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ 
+                  duration: 0.4, 
+                  delay: index * 0.05, // Staggered animation
+                  ease: "easeOut" 
+                }}
+                whileHover={{ 
+                  y: -5, 
+                  transition: { duration: 0.2 } 
+                }}
+              >
+                <ContextMenu>
+                  <ContextMenuTrigger>
+                    <Card
+                      className={`h-full group relative hover:shadow-lg transition-all ${
+                        selectedNotes.includes(note.id) ? "border-primary ring-1 ring-primary" : ""
+                      }`}
+                      role="article"
+                    >
+                      {isSelectMode && (
+                        <div 
+                          className="absolute top-2 left-2 z-10"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleNoteSelection(note.id);
+                          }}
+                        >
+                          {selectedNotes.includes(note.id) ? (
+                            <CheckSquare className="h-5 w-5 text-primary" />
+                          ) : (
+                            <Square className="h-5 w-5 text-muted-foreground" />
+                          )}
+                        </div>
+                      )}
+                      <CardContent 
+                        className="h-full p-4 flex flex-col justify-between cursor-pointer"
+                        onClick={(e) => handleNoteClick(note, e)}
+                      >
+                        <p className={`text-foreground/90 font-medium ${isTall ? '' : 'line-clamp-4'}`}>
+                          {getNoteExcerpt(note.content, isTall ? 300 : 150)}
+                        </p>
+                        <div className="pt-4 w-full flex justify-between items-center">
+                          <Badge variant="secondary">
+                            {note.category?.name || "Uncategorized"}
+                          </Badge>
+                          
+                          <p className="text-sm text-muted-foreground">
+                            {new Date(note.createdAt).toLocaleDateString(undefined, {
+                              month: "short",
+                              day: "numeric",
+                            })}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <ContextMenuItem 
+                      onClick={() => setEditingNote(note)}
+                    >
+                      <Edit className="mr-2 h-4 w-4" />
+                      Edit
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() => {
+                        setSelectedNotes([note.id]);
+                        setIsSelectMode(true);
+                      }}
+                    >
+                      <CheckSquare className="mr-2 h-4 w-4" />
+                      Select
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={async () => {
+                        try {
+                          const response = await fetch("/api/notes", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              operation: 'batchDelete',
+                              noteIds: [note.id],
+                            }),
+                          });
+                          
+                          if (!response.ok) {
+                            throw new Error("Failed to delete note");
+                          }
+                          
+                          setNotes(notes.filter(n => n.id !== note.id));
+                          setFilteredNotes(filteredNotes.filter(n => n.id !== note.id));
+                          toast.success("Note deleted");
+                        } catch (error) {
+                          console.error("Error deleting note:", error);
+                          toast.error("Failed to delete note");
+                        }
+                      }}
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Delete
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
+              </motion.div>
+            );
+          })}
         </div>
 
         {/* Empty state */}
         {filteredNotes.length === 0 && !isLoading && (
           <div className="text-center py-12" role="status">
             <p className="text-muted-foreground">
-              {searchQuery || selectedCategories.length > 0
-                ? "No notes match your filters"
+              {searchQuery || selectedCategories.length > 0 || isAISearch
+                ? "No notes match your search"
                 : "No notes yet. Start by adding some notes!"}
             </p>
           </div>
@@ -501,7 +632,9 @@ export default function SearchPage() {
         <Dialog open={!!previewNote} onOpenChange={() => setPreviewNote(null)}>
           <DialogContent className="max-w-2xl h-[80vh] flex flex-col">
             <DialogHeader>
-              <DialogTitle>{previewNote?.title}</DialogTitle>
+              <DialogTitle>
+                {new Date(previewNote?.createdAt || "").toLocaleString()}
+              </DialogTitle>
               <div className="flex items-center gap-2 mt-2">
                 <Badge variant="secondary">
                   {previewNote?.category?.name || "Uncategorized"}
@@ -547,17 +680,6 @@ export default function SearchPage() {
                 You are about to merge {selectedNotes.length} notes into a single note.
                 This action cannot be undone.
               </p>
-              <div className="space-y-2">
-                <label htmlFor="merge-title" className="text-sm font-medium">
-                  Title for merged note (optional)
-                </label>
-                <Input
-                  id="merge-title"
-                  placeholder="Enter title for the merged note"
-                  value={mergeTitle}
-                  onChange={(e) => setMergeTitle(e.target.value)}
-                />
-              </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowMergeDialog(false)}>
@@ -593,18 +715,41 @@ function LoadingState() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="border rounded-lg p-4 space-y-4">
-              <Skeleton className="h-6 w-3/4" />
-              <Skeleton className="h-4 w-1/4" />
-              <div className="space-y-2">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
+        <div className="grid auto-rows-[minmax(180px,auto)] grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="border rounded-lg p-4 md:col-span-2">
+            <Skeleton className="h-6 w-3/4 mb-4" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
             </div>
-          ))}
+          </div>
+          <div className="border rounded-lg p-4">
+            <Skeleton className="h-6 w-3/4 mb-4" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          </div>
+          <div className="border rounded-lg p-4 row-span-2">
+            <Skeleton className="h-6 w-3/4 mb-4" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          </div>
+          <div className="border rounded-lg p-4">
+            <Skeleton className="h-6 w-3/4 mb-4" />
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          </div>
         </div>
       </div>
     </div>
