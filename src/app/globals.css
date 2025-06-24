@@ -101,6 +101,18 @@
   @apply prose max-w-none focus:outline-none;
 }
 
+/* Masonry layout styling */
+.masonry-grid {
+  display: flex;
+  width: auto;
+  margin-left: -16px; /* Adjust the spacing */
+}
+
+.masonry-grid-column {
+  padding-left: 16px; /* Adjust the spacing */
+  background-clip: padding-box;
+}
+
 @layer components {
   /* Editor styles */
   .editor-content {

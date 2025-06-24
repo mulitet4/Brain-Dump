@@ -10,15 +10,25 @@ import {
   MouseSensor,
   TouchSensor,
   DragEndEvent,
+  DragStartEvent,
   useDraggable,
 } from "@dnd-kit/core";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Loader2, StarIcon } from "lucide-react";
+import { Loader2, StarIcon, PlusCircleIcon } from "lucide-react";
 import { Note, Category } from "@prisma/client";
 import { Droppable } from "@/components/ui/droppable";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 interface NoteWithCategory extends Note {
   category: Category;
@@ -46,22 +56,21 @@ function DraggableNote({
     data: note,
   });
 
-  // Calculate card position in stack
   const offset = index * 4; // 4px offset between cards
-  const scale = 1 - (index * 0.02); // Slight scale reduction for each card
+  const scale = 1 - index * 0.02; // Slight scale reduction for each card
   const rotation = (index - (total - 1) / 2) * 2; // Rotate cards slightly
 
   const cardStyle = {
     ...style,
-    transform: isDragging 
-      ? "none" 
+    transform: isDragging
+      ? "none"
       : `translateY(${-offset}px) scale(${scale}) rotate(${rotation}deg)`,
     zIndex: total - index,
-    position: 'absolute' as const,
-    top: '40%',
-    left: '0%',
-    width: '100%',
-    transition: 'all 0.2s ease-out',
+    position: "absolute" as const,
+    top: "40%",
+    left: "0%",
+    width: "100%",
+    transition: "all 0.2s ease-out",
   };
 
   return (
@@ -90,6 +99,70 @@ function DraggableNote({
   );
 }
 
+interface CreateCategoryDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (name: string) => Promise<void>;
+}
+
+function CreateCategoryDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+}: CreateCategoryDialogProps) {
+  const [categoryName, setCategoryName] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!categoryName.trim()) return;
+
+    setIsSubmitting(true);
+    try {
+      await onSubmit(categoryName);
+      setCategoryName("");
+      onOpenChange(false);
+    } catch (error) {
+      toast.error("Failed to create category");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={handleSubmit}>
+          <DialogHeader>
+            <DialogTitle>Create New Category</DialogTitle>
+          </DialogHeader>
+          <div className="py-4">
+            <Label htmlFor="name">Category Name</Label>
+            <Input
+              id="name"
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+              placeholder="Enter category name..."
+              className="mt-2"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="submit"
+              disabled={isSubmitting || !categoryName.trim()}
+            >
+              {isSubmitting && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              )}
+              Create Category
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function OrganizePage() {
   const { data: session } = useSession();
   const [notes, setNotes] = useState<NoteWithCategory[]>([]);
@@ -98,10 +171,10 @@ export default function OrganizePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
 
   const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor));
 
-  // Load notes and categories
   useEffect(() => {
     const loadData = async () => {
       if (session?.user) {
@@ -133,7 +206,6 @@ export default function OrganizePage() {
     loadData();
   }, [session?.user]);
 
-  // Calculate positions for categories in a circle
   function getCirclePosition(index: number, total: number, radius: number) {
     const angle = (2 * Math.PI * index) / total;
     return {
@@ -143,14 +215,12 @@ export default function OrganizePage() {
     };
   }
 
-  // Filter uncategorized notes
   const uncategorizedNotes = notes.filter(
     (note) =>
-      !note.categoryId ||
-      note.category?.name.toLowerCase() === "uncategorized"
+      !note.categoryId || note.category?.name.toLowerCase() === "uncategorized"
   );
 
-  const handleDragStart = (event: DragEndEvent) => {
+  const handleDragStart = (event: DragStartEvent) => {
     const note = notes.find((n) => n.id === event.active.id);
     if (note) {
       setActiveNote(note);
@@ -159,35 +229,81 @@ export default function OrganizePage() {
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
-    setActiveNote(null);
     setIsDragging(false);
     const { active, over } = event;
 
-    if (!over) return;
+    if (!over) {
+      return;
+    }
 
     const noteId = active.id;
-    const categoryId = over.id;
+    const draggedNote = notes.find((n) => n.id === noteId);
 
-    try {
-      const response = await fetch("/api/notes", {
+    if (!draggedNote) {
+      return;
+    }
+
+    if (over.id === "create-category") {
+      setCreateCategoryOpen(true);
+      return;
+    }
+
+    const categoryId = over.id;
+    const targetCategory = categories.find((c) => c.id === categoryId);
+
+    setNotes(
+      notes.map((note) =>
+        note.id === noteId
+          ? { ...note, categoryId: String(categoryId), category: targetCategory as Category }
+          : note
+      )
+    );
+
+    toast.promise(
+      fetch("/api/notes", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ noteId, categoryId }),
-      });
-
-      if (!response.ok) throw new Error("Failed to update note category");
-
-      const updatedNote = await response.json();
-      setNotes(notes.map((note) => (note.id === noteId ? updatedNote : note)));
-    } catch (error) {
-      console.error("Error updating note category:", error);
-      setError("Failed to update note category");
-    }
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Failed to update note category");
+          const updatedNote = await response.json();
+          return updatedNote;
+        })
+        .catch((error) => {
+          console.error("Error updating note category:", error);
+          setError("Failed to update note category");
+          setNotes(notes);
+        }),
+      {
+        loading: `Moving note to ${targetCategory?.name}...`,
+        success: `Note moved to ${targetCategory?.name}`,
+        error: "Failed to update note category",
+      }
+    );
   };
 
   const handleDragCancel = () => {
     setIsDragging(false);
-    setActiveNote(null);
+  };
+
+  const handleCreateCategory = async (name: string) => {
+    try {
+      const response = await fetch("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+
+      if (!response.ok) throw new Error("Failed to create category");
+
+      const newCategory = await response.json();
+      setCategories([...categories, newCategory]);
+      toast.success("Category created successfully");
+    } catch (error) {
+      console.error("Error creating category:", error);
+      throw error;
+    }
   };
 
   if (isLoading) {
@@ -209,7 +325,10 @@ export default function OrganizePage() {
         </div>
 
         {error && (
-          <p className="text-sm text-destructive mb-4 text-center" role="alert">
+          <p
+            className="text-sm text-destructive mb-4 text-center"
+            role="alert"
+          >
             {error}
           </p>
         )}
@@ -220,37 +339,63 @@ export default function OrganizePage() {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          {/* Floating categories during drag */}
           {isDragging && (
             <div className="fixed inset-0 z-50">
-              {/* Dark overlay */}
               <div className="absolute inset-0 bg-background/80 backdrop-blur-sm transition-all" />
 
-              {/* Categories circle */}
               <div className="relative w-full h-full pointer-events-none">
+                <Droppable
+                  id="create-category"
+                  className="absolute pointer-events-auto w-[160px]"
+                  style={{
+                    left: "50%",
+                    top: "50%",
+                    transform: "translate(-50%, -50%)",
+                  }}
+                >
+                  <div
+                    className="w-full p-6 border-2 border-primary/30 shadow-lg bg-background/95 hover:bg-primary/10 cursor-pointer transition-all duration-200"
+                    onClick={() => setCreateCategoryOpen(true)}
+                  >
+                    <div className="flex flex-col items-center gap-3">
+                      <PlusCircleIcon className="h-8 w-8 text-primary" />
+                      <h3 className="font-medium text-center text-base">
+                        New Category
+                      </h3>
+                    </div>
+                  </div>
+                </Droppable>
+
                 {categories
-                  .filter((category) => category.name.toLowerCase() !== "uncategorized")
+                  .filter(
+                    (category) => category.name.toLowerCase() !== "uncategorized"
+                  )
                   .map((category, index, filtered) => {
                     const position = getCirclePosition(
                       index,
                       filtered.length,
-                      35
+                      40
                     );
                     return (
                       <Droppable
                         key={category.id}
                         id={category.id}
-                        className="absolute pointer-events-auto w-[140px]"
+                        className="absolute pointer-events-auto w-[160px]"
                         style={{
                           left: position.left,
                           top: position.top,
                           transform: position.transform,
                         }}
                       >
-                        <div className="w-full p-4 rounded-xl border-2 border-primary/30 shadow-lg bg-background/95">
-                          <h3 className="font-medium text-center">
-                            {category.name}
-                          </h3>
+                        <div className="w-full p-6 border-2 border-primary/30 shadow-lg bg-background/95 hover:bg-primary/10 transition-all duration-200">
+                          <div className="flex flex-col items-center gap-2">
+                            <h3 className="font-medium text-center text-base">
+                              {category.name}
+                            </h3>
+                            <Badge variant="secondary" className="text-xs">
+                              {category._count?.notes || 0} notes
+                            </Badge>
+                          </div>
                         </div>
                       </Droppable>
                     );
@@ -259,49 +404,64 @@ export default function OrganizePage() {
             </div>
           )}
 
-          {/* Centered stack container */}
           <div className="relative h-[60vh] flex items-center justify-center mb-8">
             <div className="relative w-full max-w-md aspect-[3/4]">
-              {uncategorizedNotes.map((note, index) => (
-                <DraggableNote
-                  key={note.id}
-                  note={note}
-                  index={index}
-                  total={uncategorizedNotes.length}
-                />
-              ))}
+              {uncategorizedNotes.length > 0 ? (
+                uncategorizedNotes.map((note, index) => (
+                  <DraggableNote
+                    key={note.id}
+                    note={note}
+                    index={index}
+                    total={uncategorizedNotes.length}
+                  />
+                ))
+              ) : (
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
+                  <p className="text-muted-foreground text-lg">
+                    No uncategorized notes to organize
+                  </p>
+                  <p className="text-muted-foreground text-sm mt-2">
+                    Write some notes first!
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
           <DragOverlay>
             {activeNote && (
-              <Card className="w-full max-w-md opacity-70">
+              <Card className="w-full max-w-md opacity-70 shadow-lg">
                 <CardHeader className="p-4">
-                  <h3 className="font-medium">{activeNote.title}</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {new Date(activeNote.createdAt).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                  </p>
                 </CardHeader>
                 <CardContent className="p-4">
-                  <p className="line-clamp-2">{activeNote.content}</p>
+                  <p className="text-foreground/90 font-medium line-clamp-2">
+                    {activeNote.content}
+                  </p>
                 </CardContent>
               </Card>
             )}
           </DragOverlay>
         </DndContext>
 
-        {/* Star action button */}
         <div className="flex justify-center">
           <Button
-            onClick={()=>{}}
+            onClick={() => {}}
             disabled={uncategorizedNotes.length === 0}
-            variant="outline"
+            variant="secondary"
             size="lg"
-            className="gap-2 text-primary hover:text-primary hover:bg-primary/10"
+            className="gap-2"
           >
             <StarIcon className="h-5 w-5" />
             Organize with AI
           </Button>
         </div>
-
-        {/* Empty state */}
         {uncategorizedNotes.length === 0 && !isLoading && (
           <div className="text-center py-12">
             <p className="text-muted-foreground">
@@ -309,6 +469,12 @@ export default function OrganizePage() {
             </p>
           </div>
         )}
+
+        <CreateCategoryDialog
+          open={createCategoryOpen}
+          onOpenChange={setCreateCategoryOpen}
+          onSubmit={handleCreateCategory}
+        />
       </div>
     </div>
   );
