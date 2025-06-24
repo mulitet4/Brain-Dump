@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Search, Check, FolderClosed } from "lucide-react";
 import { useSession } from "next-auth/react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -118,8 +117,6 @@ const HomePage = () => {
 
   return (
     <div className="relative min-h-screen w-full bg-background p-6 md:p-8 flex">
-      {/* Animated background */}
-
       <div className="flex-1 flex flex-col mx-auto max-w-6xl relative z-0">
         <header className="mb-8 flex items-center justify-between">
           <div>
@@ -147,21 +144,20 @@ const HomePage = () => {
         </header>
 
         <motion.div
-          className="flex-1 flex flex-col md:flex-row gap-4"
+          className="flex-1 flex gap-4"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.2 }}
         >
-          {/* Left column - Quick Write */}
+          {/* Quick Write Section - 2/4 width */}
           <motion.div
-            className="flex-1 md:w-8/12"
+            className="w-2/4"
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, delay: 0.4 }}
           >
-            {/* Quick Write Card */}
-            <Card className="h-full border-border bg-background/40 backdrop-blur-sm shadow-md flex flex-col">
-              <CardContent className="relative flex-1 p-0">
+            <div className="h-full border border-border bg-background/40 backdrop-blur-sm shadow-md flex flex-col">
+              <div className="relative flex-1 p-0">
                 <Textarea
                   value={quickNote}
                   onChange={(e) => setQuickNote(e.target.value)}
@@ -180,54 +176,23 @@ const HomePage = () => {
                     <span className="sr-only">Save Note</span>
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </motion.div>
 
-          {/* Right column - Search and Recommended Notes */}
+          {/* Recommended Notes Section - 1/4 width */}
           <motion.div
-            className="md:w-1/4 flex flex-col"
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, delay: 0.5 }}
+            className="w-1/4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5, delay: 0.6 }}
           >
-            <div className="flex mb-2">
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search your notes..."
-                className="border border-border rounded-none focus-visible:ring-0 backdrop-blur-sm bg-background/40"
-              />
-              <Button
-                size="icon"
-                type="submit"
-                className="px-3 border-l-0 border-border backdrop-blur-sm bg-background/40"
-                variant="outline"
-                onClick={handleSearch}
-              >
-                <Search className="h-4 w-4" />
-                <span className="sr-only">Search</span>
-              </Button>
+            <div className="h-full bg-background/40 backdrop-blur-sm shadow-md">
+            <div className="p-2 border mb-2">
+
+              <h3 className="text-sm font-light ">Featured Notes</h3>
+              <p className="text-xs text-muted-foreground">Notes you&apos;d find interesting</p>
             </div>
-
-            <motion.div whileHover={{ scale: 1.02 }} className="">
-              <Button
-                variant="outline"
-                className="border-border w-full gap-2 rounded-none backdrop-blur-sm bg-background/40"
-                onClick={handleManualOrganize}
-              >
-                <FolderClosed className="h-4 w-4" />
-                Organize Your Notes
-              </Button>
-            </motion.div>
-
-            <motion.div
-              className="mt-4"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.5, delay: 0.6 }}
-            >
-              <h3 className="text-sm font-medium mb-2">Recommended Notes</h3>
               {recommendedNotes.length > 0 ? (
                 <div className="space-y-2">
                   {recommendedNotes.map((note) => (
@@ -249,7 +214,47 @@ const HomePage = () => {
               ) : (
                 <p className="text-sm text-muted-foreground">No notes yet</p>
               )}
-            </motion.div>
+            </div>
+          </motion.div>
+
+          {/* Search and Organize Section - 1/4 width */}
+          <motion.div
+            className="w-1/4 flex flex-col gap-2"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.5, delay: 0.5 }}
+          >
+            <div className=" bg-background/40 backdrop-blur-sm shadow-md flex flex-col gap-2">
+              <div className="flex">
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search your notes..."
+                  className="border border-border rounded-none focus-visible:ring-0 backdrop-blur-sm bg-background/40"
+                />
+                <Button
+                  size="icon"
+                  type="submit"
+                  className="px-3 border-l-0 border-border backdrop-blur-sm bg-background/40"
+                  variant="outline"
+                  onClick={handleSearch}
+                >
+                  <Search className="h-4 w-4" />
+                  <span className="sr-only">Search</span>
+                </Button>
+              </div>
+
+              <motion.div whileHover={{ scale: 1.02 }}>
+                <Button
+                  variant="outline"
+                  className="border-border w-full gap-2 rounded-none backdrop-blur-sm bg-background/40"
+                  onClick={handleManualOrganize}
+                >
+                  <FolderClosed className="h-4 w-4" />
+                  Organize Your Notes
+                </Button>
+              </motion.div>
+            </div>
           </motion.div>
         </motion.div>
       </div>
