@@ -4,6 +4,8 @@ import GithubProvider from 'next-auth/providers/github';
 import GoogleProvider from 'next-auth/providers/google';
 import prisma from "./prisma";
 import { getServerSession } from "next-auth";
+import { Session } from "next-auth";
+import { JWT } from "next-auth/jwt";
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -26,16 +28,15 @@ export const authOptions: NextAuthOptions = {
     })
   ],
   callbacks: {
-  async session({ session, token }) {
+  async session({ session, token }: { session: Session; token: JWT }) {
     if (token && session.user) {
-      session.user.id = token.id; // Add userId to session
-      // Optionally, add other fields as needed
+      session.user.id = token.id as string;
     }
     return session;
   },
   async jwt({ token, user }) {
     if (user) {
-      token.id = user.id; // Store userId in the JWT
+      token.id = user.id;
     }
     return token;
   }
