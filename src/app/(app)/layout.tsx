@@ -103,7 +103,11 @@ export default function AppLayout({
   
   return (
     <div className="flex min-h-screen w-full flex-col bg-background">
-      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background py-4 sm:flex">
+      {/* Dotted background */}
+      <div className="fixed inset-0 -z-10 h-full w-full bg-[linear-gradient(to_right,#4f4f4f2e_1px,transparent_1px),linear-gradient(to_bottom,#4f4f4f2e_1px,transparent_1px)] bg-[size:14px_24px]" />
+
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex">
         <nav className="flex w-full flex-col space-y-1 px-2">
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full flex-row items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground transition-all hover:bg-foreground/10 hover:text-accent-foreground">
@@ -135,8 +139,8 @@ export default function AppLayout({
               href={item.url}
               className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
             >
-              <item.icon className="size-4" />
-              <span className="text-sm">{item.name}</span>
+              <item.icon className="h-4 w-4" />
+              <span>{item.name}</span>
             </NavLink>
           ))}
           
@@ -145,69 +149,29 @@ export default function AppLayout({
             onClick={() => setShortcuts(true)}
           >
             <KeyboardIcon className="size-4" />
-            <span className="text-sm">Shortcuts</span>
+            <span>Keyboard Shortcuts</span>
           </button>
         </nav>
       </aside>
 
       <div className="flex flex-1 flex-col sm:pl-[250px]">
-        <header className="sticky top-0 z-40 flex h-14 items-center border-b border-foreground/60 bg-background/95 px-4 backdrop-blur-sm sm:hidden">
-          <Sheet>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="sm:hidden">
-                <PanelLeft className="h-5 w-5" />
-                <span className="sr-only">Toggle Menu</span>
-              </Button>
-            </SheetTrigger>
-            <SheetContent
-              side="left"
-              className="bg-transparent backdrop-blur-3xl sm:max-w-xs"
-            >              
-              <nav className="grid gap-6 text-lg font-medium">
-                <div className="flex items-center gap-3">
-                  <Link
-                    href="/app"
-                    className="group flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-lg font-semibold text-primary-foreground md:text-base"
-                  >
-                    <span className="sr-only">{siteConfig.name}</span>
-                    <Home className="h-5 w-5" />
-                  </Link>
-                  <span className="font-bold text-foreground">Brain Dump</span>
-                </div>                
-                <div className="space-y-1 mt-4">
-                  {navItems.map((item) => (
-                    <NavLink
-                      key={item.url}
-                      href={item.url}
-                      className="flex items-center gap-4 px-2.5 py-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/5"
-                    >
-                      <item.icon className="h-5 w-5" />
-                      {item.name}
-                    </NavLink>
-                  ))}
-                  <button
-                    className="flex items-center gap-4 px-2.5 py-2 w-full text-left rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/5"
-                    onClick={() => setShortcuts(true)}
-                  >
-                    <KeyboardIcon className="h-5 w-5" />
-                    Shortcuts
-                  </button>
-                </div>
-              </nav>
-            </SheetContent>
-          </Sheet>
-          <div className="ml-auto flex items-center gap-2">
-            <Link href="/app" className="flex items-center gap-1">
-              <Home className="h-5 w-5 text-foreground" />
-              <span className="text-sm font-medium">Home</span>
-            </Link>
-            <Button variant="ghost" size="icon" onClick={() => setShortcuts(true)}>
-              <KeyboardIcon className="h-5 w-5" />
-            </Button>
-          </div>
-        </header>
+        <main className="flex-1 pb-24 sm:pb-0">{children}</main>
 
-        <main className="flex-1">{children}</main>
+        {/* Mobile bottom navbar - floating */}
+        <nav className="fixed bottom-4 left-4 right-4 z-50 rounded-lg border border-foreground/20 bg-background/85 backdrop-blur-md py-2 sm:hidden shadow-lg">
+          <div className="grid grid-cols-5 gap-4 px-2">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.url}
+                href={item.url}
+                className="flex flex-col items-center justify-center p-2 rounded-md hover:bg-foreground/10 text-center"
+              >
+                <item.icon className="h-5 w-5" />
+                <span className="text-[0.6rem] text-muted-foreground mt-1 w-full truncate">{item.name}</span>
+              </NavLink>
+            ))}
+          </div>
+        </nav>
       </div>
 
       {/* Keyboard shortcuts dialog */}
@@ -216,13 +180,18 @@ export default function AppLayout({
           <Dialog open={shortcuts} onOpenChange={setShortcuts}>
             <DialogContent className="sm:max-w-md rounded-none border-border bg-background/70 backdrop-blur-md">
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
+                exit={{ opacity: 0, y: 20 }}
+                transition={{ duration: 0.2 }}
               >
                 <DialogHeader>
                   <DialogTitle>Keyboard Shortcuts</DialogTitle>
-                </DialogHeader>                
+                  <DialogDescription>
+                    Master these shortcuts to navigate faster
+                  </DialogDescription>
+                </DialogHeader>
+
                 <div className="grid gap-4 py-4">
                   <motion.div 
                     className="grid grid-cols-2 items-center gap-4"
