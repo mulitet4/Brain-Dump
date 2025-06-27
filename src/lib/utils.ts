@@ -27,7 +27,9 @@ export function absoluteUrl(path: string) {
   return `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}${path}`
 }
 
+// Fonts section
 import { Poppins } from "next/font/google";
+import { GeistMono } from 'geist/font/mono';
 
 const poppins = Poppins({
   weight: ["500", "600", "700"],
@@ -35,7 +37,7 @@ const poppins = Poppins({
   variable: "--font-poppins",
 });
 
-export { poppins }
+export { poppins, GeistMono as geistMono };
 
 export const getInitials = (name) => {
   const words = name.split(' ');

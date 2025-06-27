@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Loader2, StarIcon, PlusCircleIcon } from "lucide-react";
 import { Note, Category } from "@prisma/client";
-import { Droppable } from "@/components/ui/droppable";
+import { Droppable } from "@/components/app/droppable";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -76,9 +76,9 @@ function DraggableNote({
   return (
     <div ref={setNodeRef} {...attributes} {...listeners} style={cardStyle}>
       <Card
-        className={`group relative cursor-move transition-all ${
+        className={`group border border-border bg-background relative cursor-move transition-all ${
           isDragging ? "opacity-50" : ""
-        } hover:-translate-y-1 hover:shadow-lg bg-card`}
+        } hover:-translate-y-1 hover:shadow-lg`}
       >
         <CardHeader className="p-4">
           <p className="text-sm text-muted-foreground">
@@ -315,7 +315,7 @@ export default function OrganizePage() {
   }
 
   return (
-    <div className="min-h-screen bg-background/95 p-6 md:p-8">
+    <div className="min-h-screen bg-background/20 p-6 md:p-8">
       <div className="max-w-2xl mx-auto">
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-semibold mb-2">Organize Your Notes</h1>

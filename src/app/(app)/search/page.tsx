@@ -421,7 +421,7 @@ export default function SearchPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background/95 p-6 md:p-8">
+    <div className="min-h-screen bg-background/20 p-6 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Action bar for selected notes */}
         {isSelectMode && selectedNotes.length > 0 && (
@@ -557,7 +557,7 @@ export default function SearchPage() {
             {error}
           </p>
         )}
-        {/* Masonry Layout */}{" "}
+        {/* Masonry Layout */}
         <Masonry
           breakpointCols={{
             default: 4,
@@ -587,12 +587,11 @@ export default function SearchPage() {
                     }}
                     whileHover={{
                       y: -4,
-                      boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.1)",
                       transition: { duration: 0.2 },
                     }}
                   >
                     <Card
-                      className={`h-full cursor-pointer mt-4 overflow-hidden hover:border-primary/50 transition-all ${noteClass} ${
+                      className={`h-full bg-background border border-border shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border cursor-pointer mt-4 overflow-hidden hover:border-primary transition-all ${
                         selectedNotes.includes(note.id)
                           ? "ring-1 ring-primary border-primary"
                           : ""
@@ -732,10 +731,7 @@ export default function SearchPage() {
               </div>
             </div>
             <DialogFooter className="mt-4">
-              <Button variant="outline" onClick={() => setPreviewNote(null)}>
-                Cancel
-              </Button>
-              <Button onClick={handleEditNote}>
+              <Button variant="outline" onClick={handleEditNote}>
                 <Edit className="h-4 w-4 mr-2" />
                 Edit Note
               </Button>
@@ -775,7 +771,7 @@ export default function SearchPage() {
 
 function LoadingState() {
   return (
-    <div className="min-h-screen bg-background/95 p-6 md:p-8">
+    <div className="min-h-screen bg-background/20 p-6 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="mb-6">
           <Skeleton className="h-8 w-48 mb-2" />
@@ -800,8 +796,8 @@ function LoadingState() {
           className="masonry-grid"
           columnClassName="masonry-grid-column"
         >
-          {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="border rounded-lg p-4 mb-4 bg-card">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className={`border rounded-lg p-4 mb-4 bg-card h-[${Math.random() * 200 + 150}px]`}>
               <div className="flex justify-between items-center mb-4">
                 <Skeleton className="h-5 w-24" />
                 <Skeleton className="h-5 w-5 rounded-full" />

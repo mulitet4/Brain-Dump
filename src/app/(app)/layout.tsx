@@ -17,6 +17,7 @@ import { redirect, usePathname, useRouter } from 'next/navigation';
 import { siteConfig } from '@/lib/config';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { DotPattern } from '@/components/magicui/dot-pattern';
 
 interface NavLinkProps {
   href: string;
@@ -38,6 +39,21 @@ const NavLink = ({ href, children, className }: NavLinkProps) => {
   );
 };
 
+// Loading component displayed during session check
+const LoadingState = () => {
+  return (
+    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-background">
+      <div className="absolute inset-0 z-0 opacity-30">
+        <DotPattern></DotPattern>
+      </div>
+      <div className="z-10 flex flex-col items-center space-y-4">
+        <div className="size-12 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
+        <p className="text-sm text-muted-foreground">Loading your workspace...</p>
+      </div>
+    </div>
+  );
+};
+
 export default function AppLayout({
   children,
 }: {
@@ -47,22 +63,13 @@ export default function AppLayout({
   const router = useRouter();
   const [shortcuts, setShortcuts] = useState(false);
   
-  if(!user.data) redirect('/signin');
-  const navItems = [
-    { icon: Home, name: 'Home', url: '/app' },
-    { icon: FilePenLine, name: 'Write', url: '/write' },
-    { icon: Files, name: 'Organize', url: '/organize' },
-    { icon: FileSearch, name: 'Search', url: '/search' },
-    { icon: Settings, name: `Settings`, url: '/settings' }
-  ];
-  
-  // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Only handle if not in input or textarea
+      // Skip shortcuts if focused on editor (class: .editor)
       if (
         document.activeElement?.tagName === 'INPUT' ||
-        document.activeElement?.tagName === 'TEXTAREA'
+        document.activeElement?.tagName === 'TEXTAREA' ||
+        document.activeElement?.closest('.editor')
       ) {
         return;
       }
@@ -74,40 +81,62 @@ export default function AppLayout({
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        // Ctrl+K - Search
-        e.preventDefault();
-        router.push('/search');
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
-        // Ctrl+N - New note
-        e.preventDefault();
-        router.push('/write');
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'o') {
-        // Ctrl+O - Organize
-        e.preventDefault();
-        router.push('/organize');
-      } else if (e.key === 'g' && e.shiftKey) {
-        // Shift+G - Settings
-        e.preventDefault();
-        router.push('/settings');
-      } else if (e.key === 'h') {
-        // H - Home
-        e.preventDefault();
-        router.push('/app');
+      if (e.shiftKey) {
+        switch (e.key.toLowerCase()) {
+          case 'k':
+            e.preventDefault();
+            router.push('/search');
+            break;
+          case 'n':
+            e.preventDefault();
+            router.push('/write');
+            break;
+          case 'o':
+            e.preventDefault();
+            router.push('/organize');
+            break;
+          case 'g':
+            e.preventDefault();
+            router.push('/settings');
+            break;
+          case 'h':
+            e.preventDefault();
+            router.push('/app');
+            break;
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [router]);
+
+  // Show loading state when session is being checked
+  if(user.status === 'loading') {
+    return <LoadingState />;
+  }
+  
+  // Redirect if not authenticated after loading completes
+  if(!user.data) redirect('/signin');
+  
+  const navItems = [
+    { icon: Home, name: 'Home', url: '/app' },
+    { icon: FilePenLine, name: 'Write', url: '/write' },
+    { icon: Files, name: 'Organize', url: '/organize' },
+    { icon: FileSearch, name: 'Search', url: '/search' },
+    { icon: Settings, name: `Settings`, url: '/settings' }
+  ];
+  
+  const topNavItems = navItems.slice(0, 4);
+  const bottomNavItems = [navItems[4]];
+  
+  // Global keyboard shortcuts
+
   
   return (
     <div className="flex min-h-screen w-full flex-col bg-background">
-      {/* Dotted background */}
-      <div className="fixed inset-0 -z-10 h-full w-full bg-[linear-gradient(to_right,#4f4f4f2e_1px,transparent_1px),linear-gradient(to_bottom,#4f4f4f2e_1px,transparent_1px)] bg-[size:14px_24px]" />
-
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex z-10">
         <nav className="flex w-full flex-col space-y-1 px-2">
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full flex-row items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground transition-all hover:bg-foreground/10 hover:text-accent-foreground">
@@ -133,29 +162,46 @@ export default function AppLayout({
 
           <div className="h-4" />
 
-          {navItems.map((item) => (
+          {topNavItems.map((item) => (
             <NavLink
               key={item.url}
               href={item.url}
               className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
             >
               <item.icon className="h-4 w-4" />
-              <span>{item.name}</span>
+              <span className='font-sans'>{item.name}</span>
             </NavLink>
           ))}
+
+          <div className='flex-1'></div>
           
           <button
             className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground mt-auto"
             onClick={() => setShortcuts(true)}
           >
             <KeyboardIcon className="size-4" />
-            <span>Keyboard Shortcuts</span>
+            <span className='font-sans'>Shortcuts</span>
           </button>
+
+
+          {bottomNavItems.map((item) => (
+            <NavLink
+              key={item.url}
+              href={item.url}
+              className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+            >
+              <item.icon className="h-4 w-4" />
+              <span className='font-sans'>{item.name}</span>
+            </NavLink>
+          ))}
         </nav>
       </aside>
 
       <div className="flex flex-1 flex-col sm:pl-[250px]">
-        <main className="flex-1 pb-24 sm:pb-0">{children}</main>
+        <div className="absolute inset-0 z-0 opacity-30">
+          <DotPattern></DotPattern>
+        </div>
+        <main className="flex-1 pb-24 sm:pb-0 z-10">{children}</main>
 
         {/* Mobile bottom navbar - floating */}
         <nav className="fixed bottom-4 left-4 right-4 z-50 rounded-lg border border-foreground/20 bg-background/85 backdrop-blur-md py-2 sm:hidden shadow-lg">
@@ -201,7 +247,7 @@ export default function AppLayout({
                   >
                     <div className="text-sm">Go Home</div>
                     <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">H</kbd>
+                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+H</kbd>
                     </div>
                   </motion.div>
                   <motion.div 
@@ -212,7 +258,7 @@ export default function AppLayout({
                   >
                     <div className="text-sm">New Note</div>
                     <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Ctrl+N</kbd>
+                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+N</kbd>
                     </div>
                   </motion.div>
                   <motion.div 
@@ -223,7 +269,7 @@ export default function AppLayout({
                   >
                     <div className="text-sm">Organize Notes</div>
                     <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Ctrl+O</kbd>
+                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+O</kbd>
                     </div>
                   </motion.div>
                   <motion.div 
@@ -234,7 +280,7 @@ export default function AppLayout({
                   >
                     <div className="text-sm">Search</div>
                     <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Ctrl+K</kbd>
+                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+K</kbd>
                     </div>
                   </motion.div>
                   <motion.div 

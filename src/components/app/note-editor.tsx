@@ -153,6 +153,7 @@ export default function NoteEditor({
                 </Button>
               )}
               <Button
+                variant="outline"
                 onClick={handleSave}
                 disabled={isSaving || !editor?.getText().trim()}
               >

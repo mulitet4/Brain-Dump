@@ -3,12 +3,20 @@
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Search, Check, FolderClosed, Grid } from "lucide-react";
+import { Search, Check, FolderClosed, Grid, Twitter, X } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { DotPattern } from "@/components/magicui/dot-pattern";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 
 const HomePage = () => {
   const router = useRouter();
@@ -18,6 +26,7 @@ const HomePage = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [recommendedNotes, setRecommendedNotes] = useState<any[]>([]);
+  const [easterEggOpen, setEasterEggOpen] = useState(false);
 
   // Generate grid dots pattern
   const gridDots = useMemo(() => {
@@ -51,10 +60,11 @@ const HomePage = () => {
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Only handle if not in input or textarea
+      // Skip shortcuts if focused on editor (class: .editor)
       if (
         document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
+        document.activeElement?.tagName === "TEXTAREA" ||
+        document.activeElement?.closest(".editor")
       ) {
         return;
       }
@@ -113,28 +123,12 @@ const HomePage = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-black p-6 md:p-8 flex overflow-hidden">
-      {/* Grid background pattern */}
-      <div className="absolute inset-0 z-0">
-        {gridDots.map((dot) => (
-          <div
-            key={dot.id}
-            className="absolute rounded-full bg-white opacity-50"
-            style={{
-              width: "1px",
-              height: "1px",
-              left: `${dot.x}%`,
-              top: `${dot.y}%`,
-            }}
-          />
-        ))}
-      </div>
-
+    <div className="relative min-h-screen w-full bg-background/10 p-6 md:p-8 flex overflow-hidden">
       <div className="flex-1 flex flex-col mx-auto max-w-6xl relative z-10">
         <header className="mb-8 flex items-center justify-between">
           <div>
             <motion.h1
-              className="text-3xl font-bold text-zinc-200"
+              className="text-3xl font-bold text-foreground/90"
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5 }}
@@ -142,7 +136,7 @@ const HomePage = () => {
               Welcome back, {session?.user?.name?.split(" ")[0] || "there"}
             </motion.h1>
             <motion.p
-              className="mt-1 text-zinc-500"
+              className="mt-1 text-muted-foreground"
               initial={{ opacity: 0 }}
               animate={{ opacity: 0.7 }}
               transition={{ duration: 0.5, delay: 0.2 }}
@@ -169,8 +163,8 @@ const HomePage = () => {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, delay: 0.4 }}
           >
-            <div className="h-full border border-border bg-transparent flex flex-col rounded-none shadow-[5px_5px_0px_0px_rgba(0,0,0)]">
-              <div className="border-b border-zinc-800 text-muted-foreground bg-black p-3 text-sm">
+            <div className="h-full border border-border bg-transparent flex flex-col rounded-none shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border">
+              <div className="border-b border-border text-muted-foreground bg-background p-3 text-sm">
                 Quick Note
               </div>
               <div className="relative flex-1 p-0">
@@ -178,7 +172,7 @@ const HomePage = () => {
                   value={quickNote}
                   onChange={(e) => setQuickNote(e.target.value)}
                   placeholder="Start writing something..."
-                  className="border-none resize-none rounded-none focus-visible:ring-0 outline-none p-5 h-full bg-black text-zinc-300 placeholder:text-zinc-600"
+                  className="border-none resize-none rounded-none focus-visible:ring-0 outline-none p-5 h-full bg-background text-foreground placeholder:text-muted-foreground"
                 />
                 <div className="absolute bottom-4 right-4">
                   <Button
@@ -186,7 +180,7 @@ const HomePage = () => {
                     variant="outline"
                     onClick={handleQuickSave}
                     disabled={!quickNote.trim() || isLoading}
-                    className={`w-10 h-10 p-0 rounded-none border-zinc-800 hover:bg-zinc-900 hover:text-zinc-300 ${
+                    className={`w-10 h-10 p-0 rounded-none border-border hover:bg-secondary hover:text-secondary-foreground ${
                       isLoading ? "opacity-50" : ""
                     }`}
                   >
@@ -205,8 +199,8 @@ const HomePage = () => {
             animate={{ opacity: 1 }}
             transition={{ duration: 0.5, delay: 0.6 }}
           >
-            <div className="h-full border border-zinc-800 bg-black/40 flex flex-col rounded-none">
-              <div className="border-b bg-black text-sm text-muted-foreground border-zinc-800 p-3">
+            <div className="h-full border border-border bg-background flex flex-col rounded-none shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border">
+              <div className="border-b bg-background text-sm text-muted-foreground border-border p-3">
                 Recommended Notes
               </div>
               <div className="p-3 flex-1">
@@ -215,14 +209,14 @@ const HomePage = () => {
                     {recommendedNotes.map((note) => (
                       <motion.div
                         key={note.id}
-                        className="p-2 border border-zinc-800 bg-black hover:bg-zinc-900/40 cursor-pointer"
+                        className="p-2 border border-border bg-background hover:bg-secondary cursor-pointer"
                         whileHover={{ scale: 1.02 }}
                         onClick={() => router.push(`/search?note=${note.id}`)}
                       >
-                        <p className="text-sm font-medium line-clamp-1 text-zinc-300">
+                        <p className="text-sm font-medium line-clamp-1 text-foreground">
                           {note.title}
                         </p>
-                        <p className="text-xs text-zinc-500 line-clamp-1">
+                        <p className="text-xs text-muted-foreground line-clamp-1">
                           {note.content}
                         </p>
                       </motion.div>
@@ -230,7 +224,7 @@ const HomePage = () => {
                   </div>
                 ) : (
                   <div className="h-full flex items-center justify-center">
-                    <p className="text-sm text-zinc-600">No notes yet</p>
+                    <p className="text-sm text-muted-foreground">No notes yet</p>
                   </div>
                 )}
               </div>
@@ -244,8 +238,8 @@ const HomePage = () => {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, delay: 0.5 }}
           >
-            <div className="border border-zinc-800 bg-black flex flex-col mb-4 rounded-none">
-              <div className="border-b border-zinc-800 p-3 text-sm text-muted-foreground">
+            <div className="border border-border bg-background flex flex-col mb-4 rounded-none shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border">
+              <div className="border-b border-border p-3 text-sm text-muted-foreground">
                 Quick Actions
               </div>
               <div className="p-3">
@@ -254,16 +248,16 @@ const HomePage = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search your notes..."
-                    className="border border-zinc-800 rounded-none focus-visible:ring-0 bg-black text-zinc-300 placeholder:text-zinc-600"
+                    className="border border-border rounded-none focus-visible:ring-0 bg-background text-foreground placeholder:text-muted-foreground"
                   />
                   <Button
                     size="icon"
                     type="submit"
-                    className="px-3 border border-zinc-800 border-l-0 rounded-none bg-black hover:bg-zinc-900"
+                    className="px-3 border border-border border-l-0 rounded-none bg-background hover:bg-secondary"
                     variant="outline"
                     onClick={handleSearch}
                   >
-                    <Search className="h-4 w-4 text-zinc-400" />
+                    <Search className="h-4 w-4 text-muted-foreground" />
                     <span className="sr-only">Search</span>
                   </Button>
                 </div>
@@ -271,7 +265,7 @@ const HomePage = () => {
                 <motion.div whileHover={{ scale: 1.02 }}>
                   <Button
                     variant="outline"
-                    className="border-zinc-800 w-full gap-2 rounded-none bg-black/40 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-300"
+                    className="border-border w-full gap-2 text-muted-foreground hover:bg-secondary hover:text-secondary-foreground"
                     onClick={handleManualOrganize}
                   >
                     <FolderClosed className="h-4 w-4" />
@@ -281,21 +275,51 @@ const HomePage = () => {
               </div>
             </div>
 
-            <div className="border border-zinc-800 bg-black flex-1 rounded-none overflow-hidden">
-              <div className="border-b border-zinc-800 p-3">
-                <div className="h-1 w-28 bg-zinc-800 mb-2"></div>
-                <div className="h-1 w-20 bg-zinc-800"></div>
-              </div>
+            <div
+              className="border border-border bg-background flex-1 rounded-none overflow-hidden shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border min-h-72 cursor-pointer"
+              onClick={() => setEasterEggOpen(true)}
+            >
               <div className="p-3 flex items-center justify-center h-full">
-                <div className="relative h-24 w-24 border border-zinc-800 rounded-full">
-                  <div className="absolute inset-0 border-2 border-zinc-800 rounded-full rotate-45"></div>
-                  <div className="absolute inset-0 border border-zinc-700 rounded-full rotate-90"></div>
+                <div className="relative h-24 w-24 border border-border rounded-full hover:scale-105 transition-transform">
+                  <div className="absolute inset-0 border-[3px] border-border rounded-full rotate-45"></div>
+                  <div className="absolute translate-y-2 inset-0 border-2 border-border rounded-full rotate-45"></div>
+                  <div className="absolute translate-y-4 inset-0 border border-border rounded-full rotate-45"></div>
+                  <div className="absolute inset-0 border border-border rounded-full rotate-90"></div>
                 </div>
               </div>
             </div>
           </motion.div>
         </motion.div>
       </div>
+
+      {/* Easter Egg Dialog */}
+      <Dialog open={easterEggOpen} onOpenChange={setEasterEggOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-center">You found me! 🎉</DialogTitle>
+            <DialogDescription className="text-center">
+              Hey there, find me on:
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-center pt-4">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 300, damping: 20 }}
+            >
+              <Button
+                variant="outline"
+                className="flex items-center gap-2 border-border"
+                onClick={() =>
+                  window.open("https://x.com/@mulitet4", "_blank")
+                }
+              >
+                <span>x.com/@mulitet4</span>
+              </Button>
+            </motion.div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

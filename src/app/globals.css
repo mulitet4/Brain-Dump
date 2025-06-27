@@ -36,7 +36,7 @@
     --sidebar-accent-foreground: 0 0% 98.0392%;
     --sidebar-border: 0 0% 100%;
     --sidebar-ring: 0 0% 32.1569%;
-    --font-sans: Geist Mono, monospace;
+    --font-sans: "Calibri", monospace;
     --font-serif: Geist Mono, monospace;
     --font-mono: Geist Mono, monospace;
     --radius: 0rem;
@@ -54,10 +54,8 @@
       0px 8px 10px -1px hsl(0 0% 0% / 0);
     --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0);
   }
-}
-
-@layer base {
   * {
+    font-family: var(--font-mono);
     @apply border-border;
   }
   body {
@@ -68,9 +66,16 @@
   h2,
   h3,
   h4 {
-    font-family: var(--font-poppins);
+    font-family: var(--font-mono);
     font-weight: 600;
   }
+}
+
+.font-sans {
+  font-family: var(--font-sans);
+}
+.font-serif {
+  font-family: var(--font-serif);
 }
 
 .prose {
