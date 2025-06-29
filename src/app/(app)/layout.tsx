@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { Home, PanelLeft, Settings, LogOut, FilePenLine, Files, FileSearch, KeyboardIcon } from 'lucide-react';
 // import Logo from '@/components/Logo';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -14,7 +13,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Toaster } from '@/components/ui/sonner';
 import Link from 'next/link';
 import { redirect, usePathname, useRouter } from 'next/navigation';
-import { siteConfig } from '@/lib/config';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DotPattern } from '@/components/magicui/dot-pattern';
@@ -62,6 +60,7 @@ export default function AppLayout({
   const user = useSession();
   const router = useRouter();
   const [shortcuts, setShortcuts] = useState(false);
+  const pathname = usePathname();
   
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -135,8 +134,13 @@ export default function AppLayout({
   
   return (
     <div className="flex min-h-screen w-full flex-col bg-background">
+      {/* Fixed dot pattern background for entire app */}
+      <div className="fixed inset-0 z-0 opacity-30 pointer-events-none">
+        <DotPattern />
+      </div>
+
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex z-10">
+      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex z-20">
         <nav className="flex w-full flex-col space-y-1 px-2">
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full flex-row items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground transition-all hover:bg-foreground/10 hover:text-accent-foreground">
@@ -198,10 +202,7 @@ export default function AppLayout({
       </aside>
 
       <div className="flex flex-1 flex-col sm:pl-[250px]">
-        <div className="absolute inset-0 z-0 opacity-30">
-          <DotPattern></DotPattern>
-        </div>
-        <main className="flex-1 pb-24 sm:pb-0 z-10">{children}</main>
+        <main className={`flex-1 ${(pathname.split('/')[1] !== 'write' && pathname.split('/')[1] !== 'organize') && 'pb-24'} sm:pb-0 z-10 relative`}>{children}</main>
 
         {/* Mobile bottom navbar - floating */}
         <nav className="fixed bottom-4 left-4 right-4 z-50 rounded-lg border border-foreground/20 bg-background/85 backdrop-blur-md py-2 sm:hidden shadow-lg">
@@ -224,7 +225,7 @@ export default function AppLayout({
       <AnimatePresence>
         {shortcuts && (
           <Dialog open={shortcuts} onOpenChange={setShortcuts}>
-            <DialogContent className="sm:max-w-md rounded-none border-border bg-background/70 backdrop-blur-md">
+            <DialogContent className="sm:max-w-md rounded-none border-border bg-background/70 backdrop-blur-md z-50">
               <motion.div
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}

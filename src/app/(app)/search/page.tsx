@@ -14,6 +14,7 @@ import {
   Trash2,
   CheckSquare,
   Square,
+  ChevronDown,
 } from "lucide-react";
 import { GitMerge as MergeIcon } from "lucide-react";
 import { Note, Category } from "@prisma/client";
@@ -25,6 +26,14 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuCheckboxItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import NoteEditor from "@/components/app/note-editor";
@@ -77,6 +86,11 @@ export default function SearchPage() {
     setIsAISearch(false);
     router.push("/search");
   }, [notes, router]);
+
+  const clearAllCategories = () => {
+    setSelectedCategories([]);
+    setIsAISearch(false);
+  };
 
   // Handle keyboard shortcuts
   useEffect(() => {
@@ -511,45 +525,49 @@ export default function SearchPage() {
           </div>
 
           {/* Categories filter */}
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Category filters"
-          >
-            {categories.map((category) => (
-              <Badge
-                key={category.id}
-                variant={
-                  selectedCategories.includes(category.id)
-                    ? "default"
-                    : "outline"
-                }
-                className="cursor-pointer hover:bg-primary/20 transition-colors"
-                onClick={() => {
-                  setSelectedCategories((prev) =>
-                    prev.includes(category.id)
-                      ? prev.filter((id) => id !== category.id)
-                      : [...prev, category.id]
-                  );
-                  setIsAISearch(false); // Disable AI search when selecting categories
-                }}
-                role="checkbox"
-                aria-checked={selectedCategories.includes(category.id)}
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
+          <div className="flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="shrink-0">
+                  Categories
+                  {selectedCategories.length > 0 && (
+                    <span className="ml-1 text-xs bg-primary text-primary-foreground rounded-full px-1.5 py-0.5">
+                      {selectedCategories.length}
+                    </span>
+                  )}
+                  <ChevronDown className="ml-2 h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuItem 
+                  onClick={(e) => {
                     e.preventDefault();
-                    setSelectedCategories((prev) =>
-                      prev.includes(category.id)
-                        ? prev.filter((id) => id !== category.id)
-                        : [...prev, category.id]
-                    );
-                  }
-                }}
-              >
-                {category.name} ({category._count.notes})
-              </Badge>
-            ))}
+                    clearAllCategories();
+                  }}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  Clear All
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {categories.map((category) => (
+                  <DropdownMenuCheckboxItem
+                    key={category.id}
+                    checked={selectedCategories.includes(category.id)}
+                    onCheckedChange={(checked) => {
+                      setSelectedCategories((prev) =>
+                        checked
+                          ? [...prev, category.id]
+                          : prev.filter((id) => id !== category.id)
+                      );
+                      setIsAISearch(false);
+                    }}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    {category.name} ({category._count.notes})
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
         {error && (
@@ -563,7 +581,6 @@ export default function SearchPage() {
             default: 4,
             1100: 3,
             700: 2,
-            500: 1,
           }}
           className="masonry-grid"
           columnClassName="masonry-grid-column"
@@ -600,8 +617,10 @@ export default function SearchPage() {
                     >
                       <CardContent className="p-4 flex flex-col h-full">
                         <div className="flex items-center justify-between mb-2">
-                          <Badge variant="outline" className="text-xs">
-                            {note.category?.name || "Uncategorized"}
+                          <Badge variant="outline">
+                            <span className="text-xs">
+                              {note.category?.name || "Uncategorized"}
+                            </span>
                           </Badge>
 
                           {isSelectMode && (
@@ -620,7 +639,7 @@ export default function SearchPage() {
                           )}
                         </div>
 
-                        <p className="flex-grow text-foreground/90 line-clamp-6">
+                        <p className="flex-grow text-sm text-foreground/90 break-words">
                           {getNoteExcerpt(note.content, 150)}
                         </p>
 
@@ -797,7 +816,10 @@ function LoadingState() {
           columnClassName="masonry-grid-column"
         >
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className={`border rounded-lg p-4 mb-4 bg-card h-[${Math.random() * 200 + 150}px]`}>
+            <div
+              key={i}
+              className={`border rounded-lg p-4 mb-4 bg-card h-[${Math.random() * 200 + 150}px]`}
+            >
               <div className="flex justify-between items-center mb-4">
                 <Skeleton className="h-5 w-24" />
                 <Skeleton className="h-5 w-5 rounded-full" />
