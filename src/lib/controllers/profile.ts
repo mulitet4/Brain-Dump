@@ -1,6 +1,7 @@
 import prisma from './prisma';
 
 export async function updateUserProfile(userId: string, data: {
+  name?: string;
   about?: string;
   onboardingComplete?: boolean;
 }) {
