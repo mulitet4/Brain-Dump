@@ -170,32 +170,18 @@ export default function BillingPage() {
         return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
     }
   };
-
   if (isLoading) {
     return (
-      <div className="container mx-auto p-6 max-w-4xl">
-        <div className="space-y-6">
-          <div>
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-4 w-96 mt-2" />
-          </div>
-          <Skeleton className="h-64 w-full" />
-        </div>
+      <div className="space-y-6">
+        <Skeleton className="h-64 w-full" />
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto p-6 max-w-4xl space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Billing</h1>
-        <p className="text-muted-foreground mt-2">
-          Manage your subscription and billing information
-        </p>
-      </div>
-
+    <div className="space-y-6">
       {/* Current Subscription */}
-      <Card>
+      <Card className="card-style">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <CreditCard className="h-5 w-5" />
@@ -204,13 +190,12 @@ export default function BillingPage() {
           <CardDescription>
             Your current subscription status and details
           </CardDescription>
-        </CardHeader>
-        <CardContent>
+        </CardHeader>        <CardContent>
           {subscription ? (
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-lg font-medium">Premium Plan</h3>
+                  <h3 className="text-lg font-medium">Pro Plan</h3>
                   <p className="text-sm text-muted-foreground">
                     Plan ID: {subscription.planId}
                   </p>
@@ -259,108 +244,153 @@ export default function BillingPage() {
               )}
             </div>
           ) : (
-            <div className="text-center py-8">
-              <CreditCard className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-medium mb-2">No Active Subscription</h3>
-              <p className="text-muted-foreground mb-6">
-                Upgrade to premium for unlimited notes and advanced features
-              </p>
+            <div className="space-y-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-medium">Free Plan</h3>                  <p className="text-sm text-muted-foreground">
+                    You&apos;re currently on the free plan
+                  </p>
+                </div>
+                <Badge className="bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200">
+                  Free
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">Notes Limit</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Up to 100 notes
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">Features</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Basic search & organization
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                <p className="text-sm text-blue-800 dark:text-blue-200">
+                  Upgrade to Pro to unlock unlimited notes, AI-powered search, and advanced features.
+                </p>
+              </div>
             </div>
           )}
         </CardContent>
-      </Card>
-
-      {/* Pricing Plans */}
-      {!subscription && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Choose Your Plan</CardTitle>
-            <CardDescription>
-              Select a plan that works best for you
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Monthly Plan */}
-              <div className="border rounded-lg p-6 space-y-4">
-                <div>
-                  <h3 className="text-xl font-bold">Monthly</h3>
-                  <p className="text-3xl font-bold mt-2">
-                    ₹99
-                    <span className="text-sm font-normal text-muted-foreground">/month</span>
-                  </p>
+      </Card>      {/* Pricing Plans */}
+      <Card className="card-style">
+        <CardHeader>
+          <CardTitle>Choose Your Plan</CardTitle>
+          <CardDescription>
+            Select a plan that works best for you
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Free Plan */}
+            <div className="border rounded-lg p-6 space-y-4 relative">
+              {!subscription && (
+                <div className="absolute -top-3 left-4">
+                  <Badge variant="secondary">Current Plan</Badge>
                 </div>
-                <ul className="space-y-2 text-sm">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    Unlimited notes
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    AI-powered search
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    Advanced organization
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    Priority support
-                  </li>
-                </ul>
-                <Button
-                  className="w-full"
-                  onClick={() => createSubscription("monthly", 9900)}
-                  disabled={isCreatingSubscription}
-                >
-                  {isCreatingSubscription ? "Processing..." : "Choose Monthly"}
-                </Button>
+              )}
+              <div>
+                <h3 className="text-xl font-bold">Free</h3>
+                <p className="text-3xl font-bold mt-2">
+                  $0
+                  <span className="text-sm font-normal text-muted-foreground">/month</span>
+                </p>
               </div>
-
-              {/* Yearly Plan */}
-              <div className="border rounded-lg p-6 space-y-4 relative">
-                <div className="absolute -top-3 right-4">
-                  <Badge variant="secondary">Save 20%</Badge>
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold">Yearly</h3>
-                  <p className="text-3xl font-bold mt-2">
-                    ₹999
-                    <span className="text-sm font-normal text-muted-foreground">/year</span>
-                  </p>
-                  <p className="text-sm text-muted-foreground">₹83/month</p>
-                </div>
-                <ul className="space-y-2 text-sm">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    Unlimited notes
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    AI-powered search
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    Advanced organization
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle className="h-4 w-4 text-green-500" />
-                    Priority support
-                  </li>
-                </ul>
-                <Button
-                  className="w-full"
-                  variant="default"
-                  onClick={() => createSubscription("yearly", 99900)}
-                  disabled={isCreatingSubscription}
-                >
-                  {isCreatingSubscription ? "Processing..." : "Choose Yearly"}
-                </Button>
-              </div>
+              <ul className="space-y-2 text-sm">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Up to 100 notes
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Basic search
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Standard categories
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Community support
+                </li>
+              </ul>
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={!subscription}
+              >
+                {!subscription ? "Current Plan" : "Downgrade to Free"}
+              </Button>
             </div>
-          </CardContent>
-        </Card>
-      )}
+
+            {/* Pro Plan */}
+            <div className="border rounded-lg p-6 space-y-4 relative bg-primary/5 border-primary">
+              {subscription && (
+                <div className="absolute -top-3 left-4">
+                  <Badge className="bg-primary text-primary-foreground">Current Plan</Badge>
+                </div>
+              )}
+              <div className="absolute -top-3 right-4">
+                <Badge variant="secondary">Most Popular</Badge>
+              </div>
+              <div>
+                <h3 className="text-xl font-bold">Pro</h3>
+                <p className="text-3xl font-bold mt-2">
+                  $8
+                  <span className="text-sm font-normal text-muted-foreground">/month</span>
+                </p>
+              </div>
+              <ul className="space-y-2 text-sm">
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Unlimited notes
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  AI-powered search & organization
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Advanced categories & tags
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Smart recommendations
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Export to multiple formats
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-500" />
+                  Priority support
+                </li>
+              </ul>
+              <Button
+                className="w-full"
+                onClick={() => createSubscription("pro-monthly", 800)}
+                disabled={isCreatingSubscription || !!subscription}
+              >
+                {isCreatingSubscription ? "Processing..." : subscription ? "Current Plan" : "Upgrade to Pro"}
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -126,6 +126,10 @@
   background-clip: padding-box;
 }
 
+.card-style {
+  @apply bg-background border border-border shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border;
+}
+
 @layer components {
   /* Editor styles */
   .editor-content {

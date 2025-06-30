@@ -38,10 +38,21 @@ export async function POST(req: NextRequest) {
     
     // Handle single category creation
     const { name } = body;
-    const category = await createCategory(session.user.id, name);
+    
+    if (!name || !name.trim()) {
+      return NextResponse.json({ error: 'Category name is required' }, { status: 400 });
+    }
+    
+    const category = await createCategory(session.user.id, name.trim());
     return NextResponse.json(category);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error creating category:', error);
+    
+    // Handle unique constraint violation
+    if (error.code === 'P2002') {
+      return NextResponse.json({ error: 'A category with this name already exists' }, { status: 400 });
+    }
+    
     return NextResponse.json({ error: 'Failed to create category' }, { status: 500 });
   }
 }

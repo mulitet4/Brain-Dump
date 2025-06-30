@@ -4,6 +4,13 @@ import { poppins, geistMono } from "@/lib/utils";
 import { Analytics } from "@vercel/analytics/react";
 
 import "./globals.css";
+import { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'bd.',
+  description: 'Brain Dump',
+};
+
 
 export default function RootLayout({ children, }: { children: React.ReactNode; }) {
   return (

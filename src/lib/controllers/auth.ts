@@ -7,6 +7,8 @@ import { getServerSession } from "next-auth";
 import { Session } from "next-auth";
 import { JWT } from "next-auth/jwt";
 
+const prefix = process.env.NEXT_PUBLIC_APP_PREFIX || 'braindump';
+
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
   secret: process.env.NEXTAUTH_SECRET,
@@ -27,6 +29,14 @@ export const authOptions: NextAuthOptions = {
       clientSecret: process.env.GOOGLE_CLIENT_SECRET as string
     })
   ],
+  cookies: {
+    sessionToken: { name: `${prefix}-auth.session-token`, options: { path: "/" } },
+    callbackUrl: { name: `${prefix}-next-auth.callback-url`, options: { path: "/" } },
+    csrfToken: { name: `${prefix}-next-auth.csrf-token`, options: { path: "/" } },
+    pkceCodeVerifier: { name: `${prefix}-next-auth.pkce.code_verifier`, options: { path: "/" } },
+    state: { name: `${prefix}-next-auth.state`, options: { path: "/" } },
+    nonce: { name: `${prefix}-next-auth.nonce`, options: { path: "/" } }
+  },
   callbacks: {
   async session({ session, token }: { session: Session; token: JWT }) {
     if (token && session.user) {

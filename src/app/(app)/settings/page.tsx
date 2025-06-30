@@ -62,36 +62,20 @@ export default function SettingsPage() {
       setIsSaving(false);
     }
   };
-
   if (isLoading) {
     return (
-      <div className="container mx-auto p-6 max-w-4xl">
+      <div className="space-y-6">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-muted rounded w-1/3"></div>
           <div className="h-64 bg-muted rounded"></div>
         </div>
       </div>
     );
   }
-
   return (
-    <div className="container mx-auto p-6 max-w-4xl space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Settings</h1>
-        <p className="text-muted-foreground mt-2">
-          Manage your account settings and preferences
-        </p>
-      </div>
-
+    <div className="space-y-6">
       {/* Profile Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile Information</CardTitle>
-          <CardDescription>
-            Update your personal information and profile details
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
+      <Card className="w-fit border border-border bg-background bottom-shadow">
+        <CardContent className="space-y-6 pt-4">
           <div className="flex items-center space-x-4">
             <Avatar className="h-20 w-20">
               <AvatarImage src={session?.user?.image || ""} />
@@ -121,44 +105,6 @@ export default function SettingsPage() {
               {isSaving ? "Saving..." : "Save Changes"}
             </Button>
           </form>
-        </CardContent>
-      </Card>
-
-      {/* Quick Links */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick Links</CardTitle>
-          <CardDescription>
-            Navigate to other settings sections
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Button
-              variant="outline"
-              className="justify-start h-auto p-4"
-              onClick={() => window.location.href = "/settings/categories"}
-            >
-              <div className="text-left">
-                <div className="font-medium">Categories</div>
-                <div className="text-sm text-muted-foreground">
-                  Manage your note categories
-                </div>
-              </div>
-            </Button>
-            <Button
-              variant="outline"
-              className="justify-start h-auto p-4"
-              onClick={() => window.location.href = "/settings/billing"}
-            >
-              <div className="text-left">
-                <div className="font-medium">Billing</div>
-                <div className="text-sm text-muted-foreground">
-                  Manage subscription and payments
-                </div>
-              </div>
-            </Button>
-          </div>
         </CardContent>
       </Card>
     </div>

@@ -22,7 +22,7 @@ const fadeIn = {
 
 export default function SiteLayout({ children }) {
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-background via-background/95 to-background/90">
+    <div className="relative min-h-screen bg-gradient-to-b from-background via-background/95 to-background/90 font-sans">
       <div className="absolute inset-0 -z-10 h-full w-full bg-[linear-gradient(to_right,#4f4f4f2e_1px,transparent_1px),linear-gradient(to_bottom,#4f4f4f2e_1px,transparent_1px)] bg-[size:14px_24px]" />
       
       <motion.header 
@@ -57,7 +57,7 @@ export default function SiteLayout({ children }) {
               className="flex items-center space-x-4"
               whileHover={{ scale: 1.05 }}
             >
-              <DashboardLoginButton href="/login">
+              <DashboardLoginButton href="/signin">
                 Get Started
               </DashboardLoginButton>
             </motion.div>
@@ -65,7 +65,7 @@ export default function SiteLayout({ children }) {
         </div>
       </motion.header>
 
-      <main className="pt-16">
+      <main className="pt-16 ">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
