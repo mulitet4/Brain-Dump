@@ -70,18 +70,18 @@ export default function NoteEditor({
   }, [initialContent, editor])
 
   const toggleHeading = (level: 1 | 2) => {
-    editor?.chain().focus().toggleHeading({ level }).run()
+    (editor as any)?.chain().focus().toggleHeading({ level }).run()
   }
 
   const toggleBold = () => {
-    editor?.chain().focus().toggleBold().run()
+    (editor as any)?.chain().focus().toggleBold().run()
   }
 
   const toggleItalic = () => {
-    editor?.chain().focus().toggleItalic().run()
+    (editor as any)?.chain().focus().toggleItalic().run()
   }
   const addTaskList = () => {
-    editor?.chain().focus().toggleTaskList().run()
+    (editor as any)?.chain().focus().toggleTaskList().run()
   }
   
   const handleSave = async () => {
