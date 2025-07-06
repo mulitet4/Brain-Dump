@@ -22,29 +22,30 @@ const fadeIn = {
 
 export default function SiteLayout({ children }) {
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-background via-background/95 to-background/90 font-sans">
-      <div className="absolute inset-0 -z-10 h-full w-full bg-[linear-gradient(to_right,#4f4f4f2e_1px,transparent_1px),linear-gradient(to_bottom,#4f4f4f2e_1px,transparent_1px)] bg-[size:14px_24px]" />
+    <div className="relative min-h-screen bg-black text-white">
       
       <motion.header 
-        className="fixed top-0 z-50 w-full backdrop-blur-xl border-b border-foreground/10"
+        className="fixed top-0 z-50 w-full bg-black/90 backdrop-blur-md border-b border-white/10"
         initial={fadeIn.initial}
         animate={fadeIn.animate}
         transition={fadeIn.transition}
       >
-        <div className="container mx-auto px-4 py-4">
+        <div className="container mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
-            <motion.div whileHover={{ scale: 1.05 }}>
-              <HomeButton />
+            <motion.div whileHover={{ scale: 1.05 }} className="transition-transform">
+              <Link href="/" className="text-2xl font-mono font-light text-white tracking-wider">
+                BRAIN<span className="text-white/60">DUMP</span>
+              </Link>
             </motion.div>
             
             <nav className="hidden md:block">
-              <ul className="flex items-center space-x-2">
+              <ul className="flex items-center space-x-1">
                 {Object.entries(menuItems).map(([href, text]) => (
                   <motion.li key={href} whileHover={{ scale: 1.05 }}>
                     <Button
                       asChild
                       variant="ghost"
-                      className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-foreground/5"
+                      className="text-sm font-mono text-white/60 hover:text-white hover:bg-white/10 transition-all"
                     >
                       <Link href={href}>{text}</Link>
                     </Button>
@@ -58,14 +59,16 @@ export default function SiteLayout({ children }) {
               whileHover={{ scale: 1.05 }}
             >
               <DashboardLoginButton href="/signin">
-                Get Started
+                <Button className="bg-white text-black hover:bg-white/90 px-6 py-2 font-mono font-medium border-2 border-white transition-all">
+                  SIGN IN
+                </Button>
               </DashboardLoginButton>
             </motion.div>
           </div>
         </div>
       </motion.header>
 
-      <main className="pt-16 ">
+      <main className="pt-20">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -76,24 +79,26 @@ export default function SiteLayout({ children }) {
       </main>
 
       <motion.footer 
-        className="border-t border-foreground/10 bg-background/80 backdrop-blur-sm"
+        className="border-t border-white/10 bg-black text-white/60"
         initial={fadeIn.initial}
         animate={fadeIn.animate}
         transition={fadeIn.transition}
       >
-        <div className="container mx-auto px-4 py-8">
-          <p className="text-center text-sm text-foreground/60">
-            &copy; {new Date().getFullYear()} {siteConfig.name} created by{" "}
-            <Button
-              asChild
-              variant="link"
-              className="h-auto p-0 text-primary underline hover:no-underline"
-            >
-              <Link href="https://aaryan-dongre.vercel.app/" target="_blank">
-                Aaryan Dongre
-              </Link>
-            </Button>
-          </p>
+        <div className="container mx-auto px-6 py-12">
+          <div className="text-center">
+            <p className="text-sm font-mono">
+              &copy; {new Date().getFullYear()} {siteConfig.name} · Made for chaotic minds by{" "}
+              <Button
+                asChild
+                variant="link"
+                className="h-auto p-0 text-white hover:text-white/80 font-mono underline-offset-4"
+              >
+                <Link href="https://aaryan-dongre.vercel.app/" target="_blank">
+                  Aaryan Dongre
+                </Link>
+              </Button>
+            </p>
+          </div>
         </div>
       </motion.footer>
 

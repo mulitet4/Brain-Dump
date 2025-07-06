@@ -340,13 +340,13 @@ export default function OrganizePage() {
           onDragCancel={handleDragCancel}
         >
           {isDragging && (
-            <div className="fixed inset-0 z-50">
+            <div className="fixed inset-0 z-[100]">
               <div className="absolute inset-0 bg-background/80 backdrop-blur-sm transition-all" />
 
               <div className="relative w-full h-full pointer-events-none">
                 <Droppable
                   id="create-category"
-                  className="absolute pointer-events-auto w-[160px]"
+                  className="absolute pointer-events-auto w-[160px] z-[110]"
                   style={{
                     left: "50%",
                     top: "50%",
@@ -380,7 +380,7 @@ export default function OrganizePage() {
                       <Droppable
                         key={category.id}
                         id={category.id}
-                        className="absolute pointer-events-auto w-[160px]"
+                        className="absolute pointer-events-auto w-[160px] z-[110]"
                         style={{
                           left: position.left,
                           top: position.top,

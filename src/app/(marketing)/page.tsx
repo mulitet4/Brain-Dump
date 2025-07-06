@@ -6,26 +6,23 @@ import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { 
   Brain, 
-  Sparkles, 
-  ChevronRight, 
-  Plus, 
-  Zap, 
-  Search, 
-  Layers, 
-  FileText, 
-  Keyboard, 
   ArrowRight,
-  Check,
-  Star,
-  Users,
-  Clock,
-  Shield,
-  Workflow,
-  MousePointer
+  FileText, 
+  Search, 
+  Layers,
+  Zap,
+  X,
+  Plus,
+  Terminal,
+  Cpu,
+  Database,
+  Grid3X3,
+  ArrowUpRight,
+  FlaskConical
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -33,365 +30,61 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import {
-  StarIcon,
-  MagnifyingGlassIcon,
-  LayersIcon,
-  PlusIcon
-} from "@radix-ui/react-icons";
-
-import { BentoCard, BentoGrid } from "@/components/magicui/bento-grid";
+import Image from "next/image";
+import ParticleGlobe from "@/components/landing/particle-globe";
 
 const features = [
   {
-    Icon: Zap,
-    name: "Instant Brain Dump",
-    description:
-      "Capture thoughts instantly with our distraction-free editor. Auto-saves as you type, never lose an idea again.",
-    href: "/write",
-    cta: "Start writing",
-    background: (
-      <div className="absolute inset-0 bg-gradient-to-br from-violet-500/30 via-transparent to-transparent opacity-20" />
-    ),
-    className: "lg:col-start-1 lg:col-end-2 lg:row-start-1 lg:row-end-3",
+    icon: Terminal,
+    title: "CAPTURE",
+    description: "Collect scattered thoughts before they vanish. Designed for rapid idea capture when your mind races."
   },
   {
-    Icon: Search,
-    name: "AI-Powered Search",
-    description:
-      "Find exactly what you're looking for with intelligent search that understands context and meaning, not just keywords.",
-    href: "/search",
-    cta: "Try search",
-    background: (
-      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/30 via-transparent to-transparent opacity-20" />
-    ),
-    className: "lg:row-start-1 lg:row-end-4 lg:col-start-2 lg:col-end-3",
+    icon: Cpu,
+    title: "PROCESS", 
+    description: "Transform mental chaos into patterns. Find connections between seemingly unrelated ideas."
   },
   {
-    Icon: Layers,
-    name: "Visual Organization",
-    description:
-      "Drag and drop notes into categories. Watch your thoughts organize themselves in beautiful, intuitive interfaces.",
-    href: "/organize",
-    cta: "See it work",
-    background: (
-      <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/30 via-transparent to-transparent opacity-20" />
-    ),
-    className: "lg:col-start-1 lg:col-end-2 lg:row-start-3 lg:row-end-4",
+    icon: Database,
+    title: "RETRIEVE",
+    description: "Recall exactly what you need, when you need it. No more lost brilliance in mental fog."
   },
   {
-    Icon: Keyboard,
-    name: "Lightning Fast",
-    description:
-      "Navigate at the speed of thought with keyboard shortcuts. Power users love our efficiency-first design.",
-    href: "/app",
-    cta: "Learn shortcuts",
-    background: (
-      <div className="absolute inset-0 bg-gradient-to-br from-amber-500/30 via-transparent to-transparent opacity-20" />
-    ),
-    className: "lg:col-start-3 lg:col-end-3 lg:row-start-1 lg:row-end-2",
-  },
-  {
-    Icon: Brain,
-    name: "AI Auto-Organization",
-    description:
-      "Let AI suggest the perfect categories and organization for your thoughts. Your second brain, enhanced.",
-    href: "/organize",
-    cta: "Get organized",
-    background: (
-      <div className="absolute inset-0 bg-gradient-to-br from-rose-500/30 via-transparent to-transparent opacity-20" />
-    ),
-    className: "lg:col-start-3 lg:col-end-3 lg:row-start-2 lg:row-end-4",
-  },
-];
-
-// How it works steps
-const steps = [
-  {
-    number: "01",
-    title: "Dump Your Thoughts",
-    description: "Just start typing. No folders, no categories, no structure needed. Brain Dump captures everything instantly.",
-    icon: FileText,
-    color: "from-blue-500 to-cyan-500"
-  },
-  {
-    number: "02", 
-    title: "AI Organizes Everything",
-    description: "Our AI reads your notes and automatically suggests categories, tags, and connections you never noticed.",
-    icon: Brain,
-    color: "from-purple-500 to-pink-500"
-  },
-  {
-    number: "03",
-    title: "Find Anything Instantly", 
-    description: "Search by meaning, not just words. Our AI understands context and finds exactly what you're looking for.",
-    icon: Search,
-    color: "from-emerald-500 to-teal-500"
-  },
-  {
-    number: "04",
-    title: "Visualize Your Mind",
-    description: "See your thoughts organized in beautiful, interactive layouts. Drag, drop, and reorganize with ease.",
-    icon: MousePointer,
-    color: "from-orange-500 to-red-500"
+    icon: Grid3X3,
+    title: "STRUCTURE",
+    description: "Bring order to your creative chaos without sacrificing the spontaneity that fuels innovation."
   }
 ];
 
-// Pricing plans
-const pricingPlans = [
+const dataPoints = [
+  { label: "Average thoughts per day", value: "6,200" },
+  { label: "Capture rate", value: "14%" },
+  { label: "Information lost", value: "86%" },
+  { label: "Creative potential", value: "∞" },
+];
+
+const testimonials = [
   {
-    name: "Free",
-    price: "₹0",
-    period: "forever",
-    description: "Perfect for getting started with your second brain",
-    features: [
-      "Up to 100 notes",
-      "Basic search",
-      "3 categories",
-      "Web access",
-      "Auto-save"
-    ],
-    cta: "Start Free",
-    popular: false,
-    action: () => signIn("google", { callbackUrl: "/onboarding" })
+    text: "Finally stopped losing my best ideas to ADHD brain fog. This is what my chaotic mind needed.",
+    author: "S.C.",
+    role: "Serial founder"
   },
   {
-    name: "Pro",
-    price: "₹299",
-    period: "month",
-    description: "For power users who think in thousands of thoughts",
-    features: [
-      "Unlimited notes",
-      "AI-powered search",
-      "Unlimited categories",
-      "Auto-organization",
-      "Keyboard shortcuts",
-      "Priority support",
-      "Advanced analytics"
-    ],
-    cta: "Go Pro",
-    popular: true,
-    action: () => signIn("google", { callbackUrl: "/onboarding" })
+    text: "As someone with ADHD, this tool bridges the gap between my racing thoughts and actionable outcomes.",
+    author: "M.W.", 
+    role: "Creative director"
   },
   {
-    name: "Yearly Pro",
-    price: "₹2,999",
-    period: "year",
-    description: "Best value for committed thinkers",
-    originalPrice: "₹3,588",
-    features: [
-      "Everything in Pro",
-      "2 months free",
-      "Early access to new features",
-      "Direct line to founders",
-      "Lifetime updates"
-    ],
-    cta: "Save 17%",
-    popular: false,
-    action: () => signIn("google", { callbackUrl: "/onboarding" })
+    text: "The structured chaos approach finally makes my scattered thinking a strength rather than a liability.",
+    author: "A.F.",
+    role: "Product strategist"
   }
 ];
-
-// Social proof stats
-const stats = [
-  { label: "Thoughts Captured", value: "1M+", icon: FileText },
-  { label: "Active Thinkers", value: "10K+", icon: Users },
-  { label: "Hours Saved Daily", value: "500+", icon: Clock },
-  { label: "Ideas Connected", value: "50K+", icon: Workflow }
-];
-
-function BentoFeatures() {
-  return (
-    <section className="py-20 px-4 md:px-6">
-      <div className="mx-auto max-w-6xl">        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4 font-sans">
-            Everything you need to think clearly
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto font-sans">
-            From rapid capture to intelligent organization, Brain Dump handles the mechanics so you can focus on the magic.
-          </p>
-        </div>
-        <BentoGrid className="lg:grid-rows-3">
-          {features.map((feature) => (
-            <BentoCard key={feature.name} {...feature} />
-          ))}
-        </BentoGrid>
-      </div>
-    </section>
-  );
-}
-
-function HowItWorks() {
-  return (
-    <section className="py-20 px-4 md:px-6 bg-muted/30">
-      <div className="mx-auto max-w-6xl">        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4 font-sans">
-            How it works in 4 simple steps
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto font-sans">
-            From chaotic thoughts to organized insights in minutes, not hours.
-          </p>
-        </div>
-        
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-          {steps.map((step, index) => (
-            <motion.div
-              key={step.number}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1 }}
-              viewport={{ once: true }}
-              className="relative"
-            >
-              <Card className="h-full border-0 bg-background/50 backdrop-blur-sm hover:bg-background/80 transition-all duration-300">
-                <CardContent className="p-6 text-center">
-                  <div className={`w-12 h-12 rounded-xl bg-gradient-to-r ${step.color} mx-auto mb-4 flex items-center justify-center`}>
-                    <step.icon className="w-6 h-6 text-white" />
-                  </div>                  <div className="text-sm font-mono text-muted-foreground mb-2">{step.number}</div>
-                  <h3 className="font-semibold mb-3 font-sans">{step.title}</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed font-sans">{step.description}</p>
-                </CardContent>
-              </Card>
-              
-              {index < steps.length - 1 && (
-                <div className="hidden lg:block absolute top-1/2 -right-4 transform -translate-y-1/2">
-                  <ArrowRight className="w-8 h-8 text-muted-foreground/40" />
-                </div>
-              )}
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function SocialProof() {
-  return (
-    <section className="py-20 px-4 md:px-6">
-      <div className="mx-auto max-w-6xl">        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4 font-sans">
-            Trusted by thinkers worldwide
-          </h2>          <p className="text-lg text-muted-foreground font-sans">
-            Join thousands of people who&apos;ve transformed how they capture and organize thoughts
-          </p>
-        </div>
-        
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-          {stats.map((stat, index) => (
-            <motion.div
-              key={stat.label}
-              initial={{ opacity: 0, scale: 0.9 }}
-              whileInView={{ opacity: 1, scale: 1 }}
-              transition={{ delay: index * 0.1 }}
-              viewport={{ once: true }}
-              className="text-center"
-            >
-              <div className="w-12 h-12 bg-primary/10 rounded-xl mx-auto mb-4 flex items-center justify-center">
-                <stat.icon className="w-6 h-6 text-primary" />
-              </div>              <div className="text-2xl md:text-3xl font-bold mb-1 font-sans">{stat.value}</div>
-              <div className="text-sm text-muted-foreground font-sans">{stat.label}</div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Pricing() {
-  return (
-    <section className="py-20 px-4 md:px-6 bg-muted/30">
-      <div className="mx-auto max-w-6xl">        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4 font-sans">
-            Simple, transparent pricing
-          </h2>          <p className="text-lg text-muted-foreground max-w-2xl mx-auto font-sans">
-            Start free, upgrade when you&apos;re ready. No hidden fees, no surprises.
-          </p>
-        </div>
-        
-        <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-          {pricingPlans.map((plan, index) => (
-            <motion.div
-              key={plan.name}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1 }}
-              viewport={{ once: true }}
-              className="relative"
-            >              {plan.popular && (
-                <div className="absolute -top-4 left-1/2 transform -translate-x-1/2 z-10">
-                  <div className="bg-primary text-primary-foreground text-sm font-medium px-4 py-1 rounded-full font-sans">
-                    Most Popular
-                  </div>
-                </div>
-              )}
-              
-              <Card className={`h-full ${plan.popular ? 'border-primary shadow-lg shadow-primary/20' : 'border-border'} bg-background/50 backdrop-blur-sm`}>                <CardHeader className="text-center pb-8">
-                  <CardTitle className="text-xl mb-2 font-sans">{plan.name}</CardTitle>
-                  <div className="mb-4">
-                    <div className="flex items-baseline justify-center gap-1">
-                      <span className="text-3xl font-bold font-sans">{plan.price}</span>
-                      <span className="text-muted-foreground font-sans">/{plan.period}</span>
-                    </div>
-                    {plan.originalPrice && (
-                      <div className="text-sm text-muted-foreground line-through font-sans">
-                        {plan.originalPrice}/year
-                      </div>
-                    )}
-                  </div>
-                  <p className="text-sm text-muted-foreground font-sans">{plan.description}</p>
-                </CardHeader>
-                
-                <CardContent className="pt-0">                  <Button 
-                    className={`w-full mb-6 font-sans ${plan.popular ? 'bg-primary hover:bg-primary/90' : ''}`}
-                    variant={plan.popular ? 'default' : 'outline'}
-                    onClick={plan.action}
-                  >
-                    {plan.cta}
-                  </Button>
-                  
-                  <ul className="space-y-3">
-                    {plan.features.map((feature, featureIndex) => (
-                      <li key={featureIndex} className="flex items-center text-sm">
-                        <Check className="w-4 h-4 text-primary mr-3 flex-shrink-0" />
-                        <span className="font-sans">{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))}
-        </div>
-          <div className="text-center mt-12">
-          <p className="text-sm text-muted-foreground mb-4 font-sans">
-            All plans include <Shield className="w-4 h-4 inline mx-1" /> enterprise-grade security and privacy
-          </p>
-          <div className="flex items-center justify-center gap-6 text-xs text-muted-foreground">
-            <div className="flex items-center gap-1">
-              <Shield className="w-3 h-3" />
-              <span className="font-sans">SOC 2 Compliant</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <Shield className="w-3 h-3" />
-              <span className="font-sans">GDPR Ready</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <Shield className="w-3 h-3" />
-              <span className="font-sans">End-to-End Encrypted</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
 
 export default function HomePage() {
   const [ideas, setIdeas] = useState<string[]>([]);
   const [currentIdea, setCurrentIdea] = useState("");
-  const [showSignUpModal, setShowSignUpModal] = useState(false);
+  const [showDialog, setShowDialog] = useState(false);
   const router = useRouter();
 
   // Load ideas from localStorage on mount
@@ -413,9 +106,9 @@ export default function HomePage() {
       setIdeas(newIdeas);
       setCurrentIdea("");
 
-      // Show sign-up modal on 4th idea
-      if (newIdeas.length >= 4) {
-        setShowSignUpModal(true);
+      // Show dialog after 3rd idea
+      if (newIdeas.length >= 3) {
+        setShowDialog(true);
       }
     }
   };
@@ -430,236 +123,429 @@ export default function HomePage() {
     }
   };
 
-  const handleGoogleSignUp = () => {
+  const handleSignIn = () => {
     signIn("google", { callbackUrl: "/onboarding" });
   };
 
   return (
-    <div className="relative min-h-screen">
-      {/* Gradient Background */}
-      <div className="absolute inset-0 -z-10">
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#4f4f4f2e_1px,transparent_1px),linear-gradient(to_bottom,#4f4f4f2e_1px,transparent_1px)] bg-[size:14px_24px]" />
-      </div>
-
-      {/* Hero Section - Viral Hook */}
-      <section className="px-6 pt-32 md:pt-40 pb-20 text-center max-w-6xl mx-auto">
-        <motion.div
-          className="inline-flex items-center gap-2 bg-primary/10 border border-primary/20 rounded-full px-4 py-1.5 mb-8"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.2 }}
-        >
-          <Sparkles className="h-4 w-4 text-primary" />          <span className="text-sm font-medium font-sans">
-            Your thoughts deserve better than sticky notes
-          </span>
-        </motion.div>        <motion.h1
-          className="text-4xl md:text-7xl font-bold tracking-tight mb-6 bg-gradient-to-r from-foreground via-foreground to-foreground/60 bg-clip-text text-transparent font-sans"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-        >
-          Stop losing your{" "}
-          <span className="bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
-            brilliant ideas
-          </span>
-        </motion.h1>        <motion.p
-          className="text-lg md:text-xl text-muted-foreground max-w-3xl mx-auto mb-8 font-sans"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.4 }}
-        >
-          Brain Dump turns your chaotic thoughts into organized knowledge. 
-          Capture instantly, organize with AI, find everything in seconds.
-        </motion.p>
-
-        <motion.div
-          className="flex flex-col sm:flex-row gap-4 justify-center mb-16"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-        >          <Button 
-            size="lg" 
-            className="bg-primary hover:bg-primary/90 text-primary-foreground px-8 py-6 text-lg rounded-xl font-sans"
-            onClick={handleGoogleSignUp}
+    <div className="min-h-screen bg-black text-white">
+      {/* Hero Section */}
+      <section className="min-h-screen flex items-center justify-center px-6 relative overflow-hidden">
+        <div className="absolute inset-0 z-0 opacity-30">
+          <div 
+            className="w-full h-full"
+            style={{
+              backgroundImage: `
+                linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)
+              `,
+              backgroundSize: '20px 20px'
+            }}
+          />
+        </div>
+        
+        <div className="max-w-6xl w-full mx-auto text-left relative z-20 grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, ease: "easeOut" }}
+            className="space-y-8 lg:col-span-5"
           >
-            Start Brain Dumping
-            <ArrowRight className="ml-2 h-5 w-5" />
-          </Button>
-          <Button 
-            size="lg" 
-            variant="outline" 
-            className="px-8 py-6 text-lg rounded-xl border-2 font-sans"
-            onClick={() => document.getElementById('demo')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            See How It Works
-          </Button>
-        </motion.div>
+            <div className="flex flex-col space-y-1">
+              <div className="text-xs font-mono text-white/50 uppercase tracking-wider">
+                Your digital second brain
+              </div>
+              <h1 className="text-5xl md:text-6xl font-mono font-light tracking-tight text-white">
+                BRAIN<span className="text-white/60">DUMP</span>
+              </h1>
+            </div>
 
-        {/* Interactive Demo */}
-        <motion.div
-          id="demo"
-          className="max-w-2xl mx-auto"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.6 }}
-        >          <div className="mb-6">
-            <h3 className="text-lg font-semibold mb-2 font-sans">Try it right now - no signup needed</h3>
-            <p className="text-sm text-muted-foreground font-sans">Type a few thoughts to see the magic</p>
-          </div>
-          
-          <div className="flex gap-2 mb-8">
-            <Input
-              value={currentIdea}
-              onChange={(e) => setCurrentIdea(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="What's on your mind? Type anything..."
-              className="text-base py-6 bg-background/50 border border-border hover:border-primary/30 transition-colors rounded-xl focus-visible:ring-1 focus-visible:ring-primary/30 focus-visible:border-primary/30"
-            />
-            <Button
-              onClick={addIdea}
-              size="lg"
-              className="bg-primary/10 hover:bg-primary/20 text-primary rounded-xl transition-all duration-200"
-            >
-              <Plus className="h-5 w-5" />
-            </Button>
-          </div>
+            <div className="flex flex-col space-y-4 border-t border-white/20 pt-4">
+              <div className="text-xs font-mono text-white/50 uppercase tracking-wider">
+                A space for your thoughts
+              </div>
+              <p className="text-xl md:text-2xl font-mono text-white/80 leading-relaxed tracking-wide">
+                For minds that race faster than they can document.
+                <br />
+                <span className="text-white/40">ADHD-friendly thought capture.</span>
+              </p>
+            </div>
 
-          {/* Ideas Grid */}
-          <AnimatePresence>
-            {ideas.length > 0 && (
-              <motion.div
-                className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
+            <div className="space-y-4 border-t border-white/20 pt-4">
+              <div className="text-xs font-mono text-white/50 uppercase tracking-wider">
+                App Version
+              </div>
+              <div className="font-mono text-white/80">1.0.0</div>
+            </div>
+
+            {/* CTA */}
+            <div className="flex flex-col space-y-3 pt-4">
+              <Button 
+                onClick={handleSignIn}
+                className="bg-white text-black hover:bg-white/90 px-8 py-6 text-lg font-mono tracking-wider border border-white/20 transition-all duration-300 group flex justify-between items-center"
               >
-                {ideas.map((idea, index) => (
-                  <motion.div
-                    key={index}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ duration: 0.2 }}
-                  >
-                    <Card
-                      className={`group relative overflow-hidden transition-all duration-200 border-0 hover:shadow-lg hover:shadow-primary/5 backdrop-blur-sm card-style
-                        ${index % 5 === 0
-                          ? "bg-violet-500/10"
-                          : index % 5 === 1
-                          ? "bg-blue-500/10"
-                          : index % 5 === 2
-                          ? "bg-emerald-500/10"
-                          : index % 5 === 3
-                          ? "bg-amber-500/10"
-                          : "bg-rose-500/10"}`}
-                    >                      <div className="p-4">
-                        <p className="text-sm text-foreground/80 font-sans">{idea}</p>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity font-sans"
-                          onClick={() => removeIdea(index)}
-                        >
-                          ✕
-                        </Button>
-                      </div>
-                    </Card>
-                  </motion.div>
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Empty State */}
-          {ideas.length === 0 && (
-            <motion.div
-              className="text-center rounded-xl border border-dashed border-border/50 p-12 bg-background/30 backdrop-blur-sm"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-            >              <Brain className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
-              <p className="text-muted-foreground font-sans">
-                Add your first thought above to see Brain Dump in action
-              </p>
-            </motion.div>
-          )}
-          
-          {ideas.length >= 3 && (
-            <motion.div
-              className="text-center p-6 bg-primary/5 border border-primary/20 rounded-xl"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-            >              <Sparkles className="h-8 w-8 text-primary mx-auto mb-3" />
-              <h4 className="font-semibold mb-2 font-sans">Ready for AI magic?</h4>
-              <p className="text-sm text-muted-foreground mb-4 font-sans">
-                Sign up to see your thoughts automatically organized with AI
-              </p>
-              <Button onClick={handleGoogleSignUp} className="bg-primary hover:bg-primary/90 font-sans">
-                Unlock AI Organization
-                <ChevronRight className="ml-2 h-4 w-4" />
+                <span>GET STARTED</span>
+                <ArrowUpRight className="w-5 h-5" />
               </Button>
-            </motion.div>
-          )}
-        </motion.div>
+              <div className="text-xs font-mono text-white/40 tracking-wider pt-2">
+                Begin capturing your neural activity
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Interactive Neural Interface */}
+          <motion.div
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, delay: 0.4, ease: "easeOut" }}
+            className="lg:col-span-7 space-y-8"
+          >
+            <div className="border-b border-white/20 pb-2">
+              <div className="text-xs font-mono text-white/50 uppercase tracking-wider mb-2">
+                Organize Your Thoughts
+              </div>
+              <div className="flex items-center space-x-2">
+                <span className="text-lg font-mono text-white/80">Try Now</span>
+                <ArrowRight className="w-4 h-4 text-white/60" />
+              </div>
+            </div>
+            
+            <Card className="p-6 bg-black/40 backdrop-blur-sm border border-white/20 shadow-2xl">
+              <div className="space-y-6">
+                <div className="text-left border-b border-white/20 pb-4">
+                  <h3 className="text-xl font-mono text-white mb-2 tracking-wider">COGNITIVE_INPUT_TERMINAL</h3>
+                  <p className="text-white/60 font-mono text-xs">Capture your thoughts before they disappear</p>
+                </div>
+                
+                <div className="flex gap-3">
+                  <div className="flex-1 relative">
+                    <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-white/60 font-mono text-lg">
+                      &gt;
+                    </span>
+                    <Input
+                      value={currentIdea}
+                      onChange={(e) => setCurrentIdea(e.target.value)}
+                      onKeyPress={handleKeyPress}
+                      placeholder="Your thought here..."
+                      className="pl-8 border-0 bg-black/60 backdrop-blur-sm text-white text-lg py-6 font-mono focus-visible:ring-1 focus-visible:ring-white/30"
+                    />
+                  </div>
+                  <Button
+                    onClick={addIdea}
+                    disabled={!currentIdea.trim()}
+                    className="bg-white/10 hover:bg-white/20 text-white border border-white/30 px-6 py-6 font-mono"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </Button>
+                </div>
+
+                <AnimatePresence>
+                  {ideas.length > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="space-y-3"
+                    >
+                      <div className="text-xs font-mono text-white/40 tracking-wider mb-3">
+                        CAPTURED_THOUGHTS: {ideas.length}
+                      </div>
+                      {ideas.map((idea, index) => (
+                        <motion.div
+                          key={index}
+                          initial={{ opacity: 0, x: -20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: 20 }}
+                          transition={{ duration: 0.3 }}
+                          className="group flex items-start justify-between bg-white/5 backdrop-blur-sm p-4 border border-white/10 hover:border-white/30 transition-all"
+                        >
+                          <div className="flex-1">
+                            <div className="text-xs font-mono text-white/40 mb-1">
+                              THOUGHT_{String(index + 1).padStart(3, '0')}
+                            </div>
+                            <p className="text-white/90 font-mono text-sm leading-relaxed">{idea}</p>
+                          </div>
+                          <Button
+                            onClick={() => removeIdea(index)}
+                            variant="ghost"
+                            size="sm"
+                            className="opacity-0 group-hover:opacity-100 transition-opacity ml-3 hover:bg-white/10 text-white/60 hover:text-white"
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                        </motion.div>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {ideas.length === 0 && (
+                  <div className="text-center py-12 border border-white/10">
+                    <div className="mx-auto mb-4 w-16 h-16 rounded-full border border-white/20 flex items-center justify-center">
+                      <Terminal className="w-8 h-8 text-white/20" />
+                    </div>
+                    <p className="text-white/40 font-mono text-sm tracking-wider">AWAITING_INPUT</p>
+                    <p className="text-white/20 font-mono text-xs mt-1">Your thoughts will be structured here</p>
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="bg-white/5 border border-white/10 p-4">
+                <div className="text-xs font-mono text-white/40 mb-2">Feature</div>
+                <div className="text-xl font-mono text-white/90">AI Powered</div>
+              </div>
+              <div className="bg-white/5 border border-white/10 p-4">
+                <div className="text-xs font-mono text-white/40 mb-2">Availability</div>
+                <div className="text-xl font-mono text-white/90">24/7 Access</div>
+              </div>
+            </div>
+          </motion.div>
+        </div>
       </section>
 
-      {/* Social Proof */}
-      <SocialProof />
+      {/* Stats Section */}
+      <section className="py-24 px-6 bg-black border-t border-white/10">
+        <div className="max-w-6xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {dataPoints.map((point, index) => (
+              <motion.div
+                key={index}
+                initial={{ opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.6, delay: index * 0.1 }}
+                className="border border-white/10 p-6"
+              >
+                <div className="text-xs font-mono text-white/40 mb-2">
+                  {point.label}
+                </div>
+                <div className="text-3xl font-mono text-white">
+                  {point.value}
+                </div>
+              </motion.div>
+            ))}
+          </div>
 
-      {/* How It Works */}
-      <HowItWorks />
-
-      {/* Features Bento Grid */}
-      <BentoFeatures />
-
-      {/* Pricing */}
-      <Pricing />
-
-      {/* Final CTA */}
-      <section className="py-20 px-4 md:px-6 text-center">
-        <div className="mx-auto max-w-4xl">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
-          >            <h2 className="text-3xl md:text-5xl font-bold mb-6 font-sans">
-              Your best ideas are waiting
-            </h2>
-            <p className="text-lg text-muted-foreground mb-8 max-w-2xl mx-auto font-sans">
-              Stop letting brilliant thoughts slip away. Start building your second brain today.
-            </p>
+            transition={{ duration: 0.6 }}
+            className="mt-16 border-t border-white/10 pt-16"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+              <div className="md:col-span-4">
+                <div className="text-xs font-mono text-white/40 uppercase tracking-wider mb-4">
+                  Potential
+                </div>
+                <div className="text-3xl font-mono text-white mb-2">
+                  Unlimited
+                </div>
+                <div className="text-sm font-mono text-white/60">
+                  of untapped mental capacity
+                </div>
+              </div>
+              
+              <div className="md:col-span-4">
+                <div className="text-xs font-mono text-white/40 uppercase tracking-wider mb-4">
+                  Ideas
+                </div>
+                <div className="text-3xl font-mono text-white mb-2">
+                  600,000+
+                </div>
+                <div className="text-sm font-mono text-white/60">
+                  thoughts lost daily to distraction
+                </div>
+              </div>
+              
+              <div className="md:col-span-4">
+                <div className="text-xs font-mono text-white/40 uppercase tracking-wider mb-4">
+                  Efficiency
+                </div>
+                <div className="text-3xl font-mono text-white mb-2">
+                  40%
+                </div>
+                <div className="text-sm font-mono text-white/60">
+                  thought retention improvement
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* Features Section */}
+      <section className="py-24 px-6 bg-black border-t border-white/10">
+        <div className="max-w-6xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.6 }}
+            className="mb-16 grid grid-cols-1 md:grid-cols-12 gap-8"
+          >
+            <div className="md:col-span-4">
+              <div className="text-xs font-mono text-white/40 uppercase tracking-wider mb-4">
+                Core Features
+              </div>
+              <h2 className="text-3xl font-mono font-light text-white tracking-tight">
+                Designed for neurodivergent minds
+              </h2>
+            </div>
+            
+            <div className="md:col-span-8">
+              <p className="text-lg text-white/60 font-mono leading-relaxed">
+                BrainDump transforms the way ADHD, creative, and entrepreneur minds work. 
+                Stop losing brilliant ideas to distraction and turn your scattered thinking 
+                into a superpower.
+              </p>
+            </div>
+          </motion.div>
+
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {features.map((feature, index) => (
+              <motion.div
+                key={index}
+                initial={{ opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.6, delay: index * 0.1 }}
+                className="border border-white/10 p-6 hover:border-white/30 transition-all duration-300"
+              >
+                <div className="w-12 h-12 border border-white/20 flex items-center justify-center mb-6">
+                  <feature.icon className="w-6 h-6 text-white/80" />
+                </div>
+                <h3 className="text-xl font-mono font-normal text-white mb-4 tracking-wider">{feature.title}</h3>
+                <p className="text-white/60 leading-relaxed font-mono text-sm">{feature.description}</p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Testimonials */}
+      <section className="py-24 px-6 bg-black border-t border-white/10">
+        <div className="max-w-6xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.6 }}
+            className="mb-16"
+          >
+            <div className="text-xs font-mono text-white/40 uppercase tracking-wider mb-4">
+              User Experiences
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+              <div className="md:col-span-4">
+                <h2 className="text-3xl font-mono font-light text-white tracking-tight">
+                  Success stories
+                </h2>
+              </div>
+              <div className="md:col-span-8">
+                <p className="text-lg text-white/60 font-mono leading-relaxed">
+                  See how other neurodivergent thinkers have transformed their creative chaos.
+                </p>
+              </div>
+            </div>
+          </motion.div>
+
+          <div className="grid md:grid-cols-3 gap-6">
+            {testimonials.map((testimonial, index) => (
+              <motion.div
+                key={index}
+                initial={{ opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.6, delay: index * 0.1 }}
+                className="border border-white/10 p-6"
+              >
+                <div className="mb-8 h-24">
+                  <p className="text-white/80 leading-relaxed font-mono text-sm">
+                    &quot;{testimonial.text}&quot;
+                  </p>
+                </div>
+                <div className="border-t border-white/10 pt-4">
+                  <p className="font-mono text-white text-sm">{testimonial.author}</p>
+                  <p className="text-white/40 text-xs font-mono">{testimonial.role}</p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* CTA Section */}
+      <section className="py-24 px-6 bg-black border-t border-white/10">
+        <div className="max-w-3xl mx-auto">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.6 }}
+            className="text-center"
+          >
+            <div className="inline-flex items-center justify-center mb-8">
+              <div className="w-16 h-16 rounded-full border border-white/20 flex items-center justify-center">
+                <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
+              </div>
+              <div className="ml-4 text-left">
+                <div className="text-xs font-mono text-white/40 uppercase tracking-wider">
+                  No More Lost Ideas
+                </div>
+                <div className="text-white/80 font-mono mt-1">
+                  Stop losing your best thoughts
+                </div>
+              </div>
+            </div>
+            
+            <div className="space-y-6 mb-12">
+              <h2 className="text-4xl font-mono font-light text-white tracking-tight">
+                Start organizing today
+              </h2>
+              <div className="text-xl font-mono text-white/60">
+                Capture brilliance, any time, anywhere
+              </div>
+            </div>
+            
             <Button 
-              size="lg" 
-              className="bg-primary hover:bg-primary/90 text-primary-foreground px-8 py-6 text-lg rounded-xl font-sans"
-              onClick={handleGoogleSignUp}
+              onClick={handleSignIn}
+              className="bg-white text-black hover:bg-white/90 px-10 py-6 text-lg font-mono tracking-wider border border-white/20 transition-all duration-300 group"
             >
-              Start Your Free Brain Dump
-              <ArrowRight className="ml-2 h-5 w-5" />
+              <span>GET STARTED</span>
+              <ArrowUpRight className="ml-3 w-5 h-5" />
             </Button>
           </motion.div>
         </div>
       </section>
 
       {/* Sign Up Dialog */}
-      <Dialog open={showSignUpModal} onOpenChange={setShowSignUpModal}>
-        <DialogContent className="sm:max-w-md bg-gradient-to-b from-background to-background/95 backdrop-blur-md border border-border">          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 font-sans">
-              <Brain className="h-5 w-5 text-primary" />
-              Ready to organize your thoughts?
+      <Dialog open={showDialog} onOpenChange={setShowDialog}>
+        <DialogContent className="sm:max-w-md bg-black border border-white/20 shadow-2xl">
+          <DialogHeader className="text-left">
+            <div className="text-xs font-mono text-white/40 uppercase tracking-wider mb-2">
+              Ready to Begin
+            </div>
+            <DialogTitle className="text-2xl font-mono text-white tracking-wider">
+              BRAINDUMP
             </DialogTitle>
-            <DialogDescription className="font-sans">
-              You&apos;ve captured some great ideas! Sign up now to let AI organize them automatically.
+            <DialogDescription className="text-white/60 leading-relaxed font-mono text-sm mt-2">
+              Ready to transform your chaotic thinking into structured brilliance?
             </DialogDescription>
-          </DialogHeader>          <div className="space-y-4 pt-4">
-            <Button className="w-full font-sans" onClick={handleGoogleSignUp}>
-              <motion.div
-                className="flex items-center gap-2"
-                whileHover={{ x: 5 }}
-              >
-                Continue with Google
-                <ChevronRight className="h-4 w-4" />
-              </motion.div>
+          </DialogHeader>
+          
+          <div className="space-y-4 pt-4">
+            <Button 
+              className="w-full bg-white text-black hover:bg-white/90 py-4 font-mono tracking-wider border border-white/20" 
+              onClick={handleSignIn}
+            >
+              <span>GET STARTED</span>
+              <ArrowUpRight className="ml-3 w-4 h-4" />
             </Button>
-            <p className="text-xs text-center text-muted-foreground font-sans">
-              Free forever • No credit card required
+            <p className="text-xs text-center text-white/30 font-mono tracking-wider">
+              Free for chaotic minds
             </p>
           </div>
         </DialogContent>
