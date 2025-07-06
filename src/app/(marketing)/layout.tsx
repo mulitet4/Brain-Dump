@@ -34,7 +34,7 @@ export default function SiteLayout({ children }) {
           <div className="flex items-center justify-between">
             <motion.div whileHover={{ scale: 1.05 }} className="transition-transform">
               <Link href="/" className="text-2xl font-mono font-light text-white tracking-wider">
-                BRAIN<span className="text-white/60">DUMP</span>
+                bd.
               </Link>
             </motion.div>
             

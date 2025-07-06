@@ -96,7 +96,7 @@ function Globe({ particleCount, radius }: { particleCount: number; radius: numbe
         sizeAttenuation={true}
         depthWrite={false}
         blending={THREE.AdditiveBlending}
-        opacity={0.6}
+        opacity={0.8}
       />
     </Points>
   )
