@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import HomeButton from "@/components/landing/home-button";
-import DashboardLoginButton from "@/components/landing/dashboard-login-button";
 import { siteConfig } from "@/lib/config";
 
 const menuItems = {
@@ -58,17 +56,17 @@ export default function SiteLayout({ children }) {
               className="flex items-center space-x-4"
               whileHover={{ scale: 1.05 }}
             >
-              <DashboardLoginButton href="/signin">
+              <Link href="/signin">
                 <Button className="bg-white text-black hover:bg-white/90 px-6 py-2 font-mono font-medium border-2 border-white transition-all">
                   SIGN IN
                 </Button>
-              </DashboardLoginButton>
+              </Link>
             </motion.div>
           </div>
         </div>
       </motion.header>
 
-      <main className="pt-20">
+      <main className="pt-20 bg-background">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

@@ -7,7 +7,17 @@ import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import ProductCard from "@/components/landing/product-card";
 import ParticleGlobe from "@/components/landing/particle-globe";
-import { Stars } from "lucide-react";
+import {
+  Stars,
+  Pencil,
+  Target,
+  Search,
+  Zap,
+  Lock,
+  Smartphone,
+  Link,
+  Calendar,
+} from "lucide-react";
 
 export default function HomePage() {
   const router = useRouter();
@@ -17,7 +27,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground max-w-6xl m-auto">
+    <div className="min-h-screen bg-transparent text-foreground max-w-6xl m-auto">
       {/* Hero Grid */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 p-4">
         {/* Main Hero */}
@@ -45,17 +55,11 @@ export default function HomePage() {
         </div>
 
         {/* Stats */}
-        <div className="md:col-span-3 bg-muted border border-border rounded-none p-6">
-          <div className="space-y-4">
-            <div>
-              <div className="text-2xl font-mono">∞</div>
-              <div className="text-sm text-muted-foreground">Notes</div>
-            </div>
-            <div>
-              <div className="text-2xl font-mono">⚡</div>
-              <div className="text-sm text-muted-foreground">Lightning Fast</div>
-            </div>
-          </div>
+        <div className="md:col-span-3 bg-white/5 rounded-none p-6">
+          <h3 className="text-lg font-mono mb-4">002</h3>
+          <p className="text-sm text-muted-foreground">
+            Your brain works fast and messy, we embrace that.
+          </p>
         </div>
 
         {/* CTA Repeat */}
@@ -65,7 +69,7 @@ export default function HomePage() {
             <Button 
               onClick={handleSignIn}
               variant="outline" 
-              className="border-background text-background hover:bg-background hover:text-foreground rounded-none"
+              className="border-background text-muted-foreground hover:bg-background hover:text-foreground rounded-none"
             >
               Get Started Free
             </Button>
@@ -82,7 +86,7 @@ export default function HomePage() {
         <ProductCard code="01" name="Capture Anything, Instantly">
           <div className="text-center">
             <div className="w-16 h-16 bg-muted rounded-none mb-4 mx-auto flex items-center justify-center">
-              <span className="text-2xl">✏️</span>
+              <Pencil className="w-8 h-8 text-foreground" />
             </div>
             <p className="text-sm text-muted-foreground">
               Jot down notes, ideas, and inspiration the moment they strike—on any device.
@@ -93,7 +97,7 @@ export default function HomePage() {
         <ProductCard code="02" name="Organize with Drag & Drop">
           <div className="text-center">
             <div className="w-16 h-16 bg-muted rounded-none mb-4 mx-auto flex items-center justify-center">
-              <span className="text-2xl">🎯</span>
+              <Target className="w-8 h-8 text-foreground" />
             </div>
             <p className="text-sm text-muted-foreground">
               Effortlessly sort, tag, and categorize your notes. No more lost ideas.
@@ -104,7 +108,7 @@ export default function HomePage() {
         <ProductCard code="03" name="Find What Matters, Fast">
           <div className="text-center">
             <div className="w-16 h-16 bg-muted rounded-none mb-4 mx-auto flex items-center justify-center">
-              <span className="text-2xl">🔍</span>
+              <Search className="w-8 h-8 text-foreground" />
             </div>
             <p className="text-sm text-muted-foreground">
               Powerful search and AI-powered organization help you surface what you need.
@@ -115,7 +119,7 @@ export default function HomePage() {
         <ProductCard code="04" name="Stay in Flow">
           <div className="text-center">
             <div className="w-16 h-16 bg-muted rounded-none mb-4 mx-auto flex items-center justify-center">
-              <span className="text-2xl">⚡</span>
+              <Zap className="w-8 h-8 text-foreground" />
             </div>
             <p className="text-sm text-muted-foreground">
               Minimal, distraction-free design keeps you focused on your best work.
@@ -166,7 +170,7 @@ export default function HomePage() {
         <ProductCard className="col-span-2" code="F1" name="Seamless Search">
           <div className="text-center">
             <div className="w-12 h-12 bg-muted rounded-none mb-2 mx-auto flex items-center justify-center">
-              <span className="text-xl">🔍</span>
+              <Search className="w-6 h-6 text-foreground" />
             </div>
             <p className="text-xs text-muted-foreground">Find any note instantly</p>
           </div>
@@ -175,7 +179,7 @@ export default function HomePage() {
         <ProductCard className="col-span-2" code="F2" name="Mobile-First">
           <div className="text-center">
             <div className="w-12 h-12 bg-muted rounded-none mb-2 mx-auto flex items-center justify-center">
-              <span className="text-xl">📱</span>
+              <Smartphone className="w-6 h-6 text-foreground" />
             </div>
             <p className="text-xs text-muted-foreground">Access anywhere, anytime</p>
           </div>
@@ -184,7 +188,7 @@ export default function HomePage() {
         <ProductCard className="col-span-2" code="F3" name="Secure & Private">
           <div className="text-center">
             <div className="w-12 h-12 bg-muted rounded-none mb-2 mx-auto flex items-center justify-center">
-              <span className="text-xl">🔒</span>
+              <Lock className="w-6 h-6 text-foreground" />
             </div>
             <p className="text-xs text-muted-foreground">Encrypted & never sold</p>
           </div>
@@ -193,7 +197,7 @@ export default function HomePage() {
         <ProductCard className="col-span-2" code="F4" name="Export & Integrate">
           <div className="text-center">
             <div className="w-12 h-12 bg-muted rounded-none mb-2 mx-auto flex items-center justify-center">
-              <span className="text-xl">🔗</span>
+              <Link className="w-6 h-6 text-foreground" />
             </div>
             <p className="text-xs text-muted-foreground">Never feel locked in</p>
           </div>
@@ -213,14 +217,24 @@ export default function HomePage() {
           </p>
         </div>
 
-        <ProductCard code="FREE" name="Free Plan" isFree>
-          <div className="text-center w-full">
+        <ProductCard code="010" name="Free Plan" isFree>
+          <div className="text-center w-full h-full flex flex-col">
             <div className="text-3xl font-mono mb-4">$0</div>
             <div className="space-y-2 text-sm text-muted-foreground">
-              <div>• Unlimited notes</div>
-              <div>• Basic organization</div>
-              <div>• Search functionality</div>
+              <div>
+                <Pencil className="inline w-4 h-4 mr-1 align-text-bottom" /> Unlimited notes
+              </div>
+              <div>
+                <Target className="inline w-4 h-4 mr-1 align-text-bottom" /> Basic organization
+              </div>
+              <div>
+                <Search className="inline w-4 h-4 mr-1 align-text-bottom" /> Search functionality
+              </div>
+              <div>
+                <Calendar className="inline w-4 h-4 mr-1 align-text-bottom" /> Calendar Integration
+              </div>
             </div>
+            <div className="flex-1"></div>
             <Button 
               onClick={handleSignIn}
               variant="outline" 
@@ -235,10 +249,18 @@ export default function HomePage() {
           <div className="text-center w-full">
             <div className="text-3xl font-mono mb-4">$8<span className="text-lg">/mo</span></div>
             <div className="space-y-2 text-sm text-muted-foreground">
-              <div>• Everything in Free</div>
-              <div>• AI-powered features</div>
-              <div>• Advanced organization</div>
-              <div>• Priority support</div>
+              <div>
+                <Stars className="inline w-4 h-4 mr-1 align-text-bottom" /> Everything in Free
+              </div>
+              <div>
+                <Zap className="inline w-4 h-4 mr-1 align-text-bottom" /> AI-powered features
+              </div>
+              <div>
+                <Target className="inline w-4 h-4 mr-1 align-text-bottom" /> Advanced organization
+              </div>
+              <div>
+                <Lock className="inline w-4 h-4 mr-1 align-text-bottom" /> Priority support
+              </div>
             </div>
             <Button 
               onClick={handleSignIn}

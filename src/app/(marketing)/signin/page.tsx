@@ -1,42 +1,43 @@
 'use client'
 
-import { Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { signIn, useSession } from "next-auth/react";
+import { useSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { UserCircle, Lock } from "lucide-react";
+import { siteConfig } from "@/lib/config";
 
 export default function SigninPage() {
-  const session = useSession()
+  const session = useSession();
   const router = useRouter();
 
   if (session.status === "authenticated") {
-    router.push('/app')
+    router.push('/app');
   }
 
   return (
-    <div className=" flex-col items-center justify-center h-[calc(100vh-64px)]">
-      <div className="flex flex-col h-full items-center justify-center gap-4">
-        <h1 className="text-3xl font-bold">Sign in / Sign up</h1>
-        <p className="text-muted-foreground">
-          Use one of the options below to sign in or create an account.
+    <div className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground px-4">
+      {/* Hero Section */}
+      <div className="w-full max-w-md mx-auto bg-white/5 border border-border rounded-none p-8 flex flex-col items-center">
+        <h1 className="text-2xl md:text-3xl font-mono mb-3">Sign in to {siteConfig.name}</h1>
+        <p className="text-sm text-muted-foreground mb-6 text-center">
+          Capture, organize, and find your thoughts instantly.<br />
         </p>
         <Button
           variant="outline"
-          className="w-full max-w-xs"
-          onClick={() => signIn("github")}
-        >
-          <Undo2 className="mr-2 h-4 w-4" />
-          Sign in with GitHub
-        </Button>
-        <Button
-          variant="outline"
-          className="w-full max-w-xs"
+          className="w-full flex items-center justify-center gap-2 rounded-none"
           onClick={() => signIn("google")}
         >
-          <Undo2 className="mr-2 h-4 w-4" />
+          <UserCircle className="h-5 w-5" />
           Sign in with Google
         </Button>
+        <div className="mt-6 flex flex-col items-center gap-2 w-full">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Lock className="w-4 h-4" />
+            Your data is private and secure.
+          </div>
+        </div>
       </div>
     </div>
   );
 }
+   

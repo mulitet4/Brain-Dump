@@ -214,12 +214,23 @@ Example: ["note-id-1", "note-id-3"]
     // Parse AI response to get relevant note IDs
     let relevantNoteIds: string[] = [];
     try {
-      relevantNoteIds = JSON.parse(result);
-      
-      // Ensure we got an array
-      if (!Array.isArray(relevantNoteIds)) {
-        console.error("AI returned non-array response:", result);
-        return [];
+      // Handle both stringified JSON and direct array output
+      let parsed: unknown = result;
+      if (typeof result === "string") {
+        // Try to parse if it's a string
+        parsed = JSON.parse(result);
+      }
+      if (Array.isArray(parsed)) {
+        relevantNoteIds = parsed as string[];
+      } else {
+        // fallback: try to extract array from string
+        const match = result.match(/\[.*\]/);
+        if (match) {
+          relevantNoteIds = JSON.parse(match[0]);
+        } else {
+          console.error("AI returned non-array response:", result);
+          return [];
+        }
       }
     } catch (error) {
       console.error("Failed to parse AI search response:", error, result);
