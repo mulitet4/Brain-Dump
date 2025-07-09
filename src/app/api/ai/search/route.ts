@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
+import { getSession } from '@/lib/controllers/auth'; 
 import prisma from '@/lib/controllers/prisma';
 import { searchNotesWithAI } from '@/lib/controllers/ai';
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession();
+    // Use custom getSession to ensure correct NextAuth config
+    const session = await getSession();
     
     // Check if user is authenticated
     if (!session || !session.user || !session.user.email) {

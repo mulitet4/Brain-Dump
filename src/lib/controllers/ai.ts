@@ -188,7 +188,7 @@ Please analyze these notes and return ONLY the IDs of notes that are relevant to
 
 ${JSON.stringify(notesData, null, 2)}
 
-Return your answer as a JSON array with ONLY the IDs of relevant notes. If no notes match, return an empty array.
+Return your answer as a JSON array with ONLY the IDs of relevant notes. If no notes match, return an empty array. Do NOT include any other markdown or text.
 Example: ["note-id-1", "note-id-3"]
 `;
 
@@ -214,21 +214,25 @@ Example: ["note-id-1", "note-id-3"]
     // Parse AI response to get relevant note IDs
     let relevantNoteIds: string[] = [];
     try {
-      // Handle both stringified JSON and direct array output
-      let parsed: unknown = result;
-      if (typeof result === "string") {
-        // Try to parse if it's a string
-        parsed = JSON.parse(result);
+      let cleanedResult = result.trim();
+
+      // Remove any leading/trailing markdown code block markers (e.g. ```json, ```
+      cleanedResult = cleanedResult.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+
+      // Try to parse as JSON array
+      let parsed: unknown = cleanedResult;
+      if (typeof cleanedResult === "string") {
+        parsed = JSON.parse(cleanedResult);
       }
       if (Array.isArray(parsed)) {
         relevantNoteIds = parsed as string[];
       } else {
         // fallback: try to extract array from string
-        const match = result.match(/\[.*\]/);
+        const match = cleanedResult.match(/\[.*\]/);
         if (match) {
           relevantNoteIds = JSON.parse(match[0]);
         } else {
-          console.error("AI returned non-array response:", result);
+          console.error("AI returned non-array response:", cleanedResult);
           return [];
         }
       }
