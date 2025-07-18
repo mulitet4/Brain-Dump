@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import ProductCard from "@/components/landing/product-card";
 import ParticleGlobe from "@/components/landing/particle-globe";
+import InstallPWAButton from "@/components/app/install-pwa-button";
 import {
   Stars,
   Pencil,
@@ -33,11 +34,18 @@ export default function HomePage() {
         {/* Main Hero */}
         <div className="md:col-span-4 bg-white/5 p-8 flex flex-col ">
           <div className="max-w-2xl h-full flex flex-col justify-between">
-            <h1 className="text-xl md:text-2xl font-mono mb-3">Brain Dump [bd.]</h1>
+            <div>
+              <h1 className="text-xl md:text-2xl font-mono mb-3">Brain Dump [bd.]</h1>
+              
+              <p className="text-sm mb-8 text-muted-foreground leading-relaxed">
+                <strong className="text-foreground">Brain Dump</strong> is the all-in-one digital brain for creators, founders, and thinkers who want clarity, not clutter.
+              </p>
+            </div>
             
-            <p className="text-sm mb-8 text-muted-foreground leading-relaxed">
-              <strong className="text-foreground">Brain Dump</strong> is the all-in-one digital brain for creators, founders, and thinkers who want clarity, not clutter.
-            </p>
+            {/* PWA Install Button */}
+            <div className="mt-4">
+              <InstallPWAButton />
+            </div>
           </div>
         </div>
 
@@ -66,13 +74,16 @@ export default function HomePage() {
         <div className="md:col-span-6 bg-foreground text-background border border-border rounded-none p-6 flex items-center justify-center">
           <div className="text-center">
             <h3 className="text-xl font-mono mb-4">Ready to clear your mind?</h3>
-            <Button 
-              onClick={handleSignIn}
-              variant="outline" 
-              className="border-background text-muted-foreground hover:bg-background hover:text-foreground rounded-none"
-            >
-              Get Started Free
-            </Button>
+            <div className="flex flex-col sm:flex-row gap-3 items-center justify-center">
+              <Button 
+                onClick={handleSignIn}
+                variant="outline" 
+                className="border-background text-muted-foreground hover:bg-background hover:text-foreground rounded-none"
+              >
+                Get Started Free
+              </Button>
+              <InstallPWAButton />
+            </div>
           </div>
         </div>
       </div>
@@ -276,13 +287,16 @@ export default function HomePage() {
       <div className="p-4">
         <div className="bg-foreground text-background border border-border rounded-none p-12 text-center">
           <h2 className="text-3xl font-mono mb-6">Ready to clear your mind and supercharge your productivity?</h2>
-          <Button 
-            onClick={handleSignIn}
-            variant="outline" 
-            className="border-background text-background hover:bg-background hover:text-foreground rounded-none px-8 py-6 text-lg"
-          >
-            → Get Started Free
-          </Button>
+          <div className="flex flex-col sm:flex-row gap-4 items-center justify-center">
+            <Button 
+              onClick={handleSignIn}
+              variant="outline" 
+              className="border-background text-background hover:bg-background hover:text-foreground rounded-none px-8 py-6 text-lg"
+            >
+              → Get Started Free
+            </Button>
+            <InstallPWAButton />
+          </div>
         </div>
       </div>
     </div>
