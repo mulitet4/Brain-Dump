@@ -46,6 +46,8 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import Masonry from "react-masonry-css";
+import { useNotesStore } from "@/lib/stores/notes-store";
+import { useCategoriesStore } from "@/lib/stores/categories-store";
 
 interface NoteWithCategory extends Note {
   category: Category;
@@ -61,15 +63,33 @@ export default function SearchPage() {
   const { data: session } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [notes, setNotes] = useState<NoteWithCategory[]>([]);
+  
+  // Zustand stores
+  const { 
+    notes, 
+    isLoading: notesLoading, 
+    error: notesError,
+    fetchNotes,
+    updateNote,
+    batchDeleteNotes,
+    mergeNotes,
+    searchNotesAI,
+    needsInitialLoad: notesNeedLoad
+  } = useNotesStore();
+  
+  const { 
+    categories, 
+    isLoading: categoriesLoading, 
+    error: categoriesError,
+    fetchCategories,
+    needsInitialLoad: categoriesNeedLoad
+  } = useCategoriesStore();
+
   const [filteredNotes, setFilteredNotes] = useState<NoteWithCategory[]>([]);
-  const [categories, setCategories] = useState<CategoryWithCount[]>([]);
   const [searchQuery, setSearchQuery] = useState(
     () => searchParams?.get("q") || ""
   );
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
   const [previewNote, setPreviewNote] = useState<NoteWithCategory | null>(null);
   const [editingNote, setEditingNote] = useState<NoteWithCategory | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -78,6 +98,10 @@ export default function SearchPage() {
   const [mergeTitle, setMergeTitle] = useState("");
   const [showMergeDialog, setShowMergeDialog] = useState(false);
   const [isAISearch, setIsAISearch] = useState(false);
+  const [aiSearchLoading, setAiSearchLoading] = useState(false);
+
+  const isLoading = notesLoading || categoriesLoading;
+  const error = notesError || categoriesError;
 
   const clearFilters = useCallback(() => {
     setSearchQuery("");
@@ -121,47 +145,26 @@ export default function SearchPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [searchQuery, selectedCategories, isSelectMode, clearFilters]);
 
-  // Load notes and categories
+  // Load data on mount only if stores need initial load
   useEffect(() => {
-    const loadData = async () => {
-      if (session?.user) {
-        try {
-          const [notesRes, categoriesRes] = await Promise.all([
-            fetch("/api/notes"),
-            fetch("/api/categories"),
-          ]);
+    if (session?.user) {
+      // Only fetch if stores need initial load
+      if (notesNeedLoad()) fetchNotes();
+      if (categoriesNeedLoad()) fetchCategories();
+    }
+  }, [session?.user, fetchNotes, fetchCategories, notesNeedLoad, categoriesNeedLoad]);
 
-          if (!notesRes.ok || !categoriesRes.ok)
-            throw new Error("Failed to fetch data");
+  // Update filtered notes when notes change
+  useEffect(() => {
+    if (searchParams?.get("q")) {
+      const query = searchParams.get("q") || "";
+      setSearchQuery(query);
+      filterNotes(notes, query, []);
+    } else {
+      setFilteredNotes(notes);
+    }
+  }, [notes, searchParams]);
 
-          const [notesData, categoriesData] = await Promise.all([
-            notesRes.json(),
-            categoriesRes.json(),
-          ]);
-
-          setNotes(notesData);
-          setCategories(categoriesData);
-
-          // Apply search query from URL if present
-          if (searchParams?.get("q")) {
-            const query = searchParams.get("q") || "";
-            setSearchQuery(query);
-            filterNotes(notesData, query, []);
-          } else {
-            setFilteredNotes(notesData);
-          }
-        } catch (error) {
-          console.error("Error loading data:", error);
-          setError("Failed to load data");
-        } finally {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    loadData();
-  }, [session?.user, searchParams]);
-  // Editor content is now managed by the NoteEditor component
   // Handle AI search
   const handleAISearch = async (query: string) => {
     if (!query.trim()) {
@@ -170,20 +173,10 @@ export default function SearchPage() {
       return;
     }
 
-    setIsLoading(true);
+    setAiSearchLoading(true);
 
     try {
-      const response = await fetch("/api/ai/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to search notes");
-      }
-
-      const results = await response.json();
+      const results = await searchNotesAI(query);
       setFilteredNotes(results);
       setIsAISearch(true);
     } catch (error) {
@@ -192,7 +185,7 @@ export default function SearchPage() {
       setIsAISearch(false);
       filterNotes(notes, searchQuery, selectedCategories);
     } finally {
-      setIsLoading(false);
+      setAiSearchLoading(false);
     }
   };
 
@@ -301,36 +294,23 @@ export default function SearchPage() {
     setIsSaving(true);
     try {
       const timestamp = new Date().toLocaleString();
+      const updatedNote = await updateNote(noteId || editingNote.id, timestamp, content);
 
-      const response = await fetch("/api/notes", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operation: "updateContent",
-          noteId: noteId || editingNote.id,
-          title: timestamp,
-          content,
-        }),
-      });
+      if (updatedNote) {
+        // Update filtered notes as well
+        setFilteredNotes(
+          filteredNotes.map((note) =>
+            note.id === editingNote.id
+              ? { ...updatedNote, category: note.category }
+              : note
+          )
+        );
 
-      if (!response.ok) {
-        throw new Error("Failed to update note");
+        toast.success("Note updated successfully");
+        setEditingNote(null);
+      } else {
+        toast.error("Failed to update note");
       }
-
-      const updatedNote = await response.json();
-      setNotes(
-        notes.map((note) => (note.id === editingNote.id ? updatedNote : note))
-      );
-
-      // Update filtered notes as well
-      setFilteredNotes(
-        filteredNotes.map((note) =>
-          note.id === editingNote.id ? updatedNote : note
-        )
-      );
-
-      toast.success("Note updated successfully");
-      setEditingNote(null);
     } catch (error) {
       console.error("Error updating note:", error);
       toast.error("Failed to update note");
@@ -343,28 +323,19 @@ export default function SearchPage() {
     if (selectedNotes.length === 0) return;
 
     try {
-      const response = await fetch("/api/notes", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operation: "batchDelete",
-          noteIds: selectedNotes,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to delete notes");
+      const success = await batchDeleteNotes(selectedNotes);
+      
+      if (success) {
+        toast.success(
+          `${selectedNotes.length} note${
+            selectedNotes.length > 1 ? "s" : ""
+          } deleted`
+        );
+        setSelectedNotes([]);
+        setIsSelectMode(false);
+      } else {
+        toast.error("Failed to delete notes");
       }
-
-      // Remove the deleted notes from the state
-      setNotes(notes.filter((note) => !selectedNotes.includes(note.id)));
-      toast.success(
-        `${selectedNotes.length} note${
-          selectedNotes.length > 1 ? "s" : ""
-        } deleted`
-      );
-      setSelectedNotes([]);
-      setIsSelectMode(false);
     } catch (error) {
       console.error("Error deleting notes:", error);
       toast.error("Failed to delete notes");
@@ -382,34 +353,20 @@ export default function SearchPage() {
 
   const confirmMergeNotes = async () => {
     try {
-      const response = await fetch("/api/notes", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operation: "merge",
-          noteIds: selectedNotes,
-          title:
-            mergeTitle || `Merged Note (${new Date().toLocaleDateString()})`,
-        }),
-      });
+      const mergedNote = await mergeNotes(
+        selectedNotes, 
+        mergeTitle || `Merged Note (${new Date().toLocaleDateString()})`
+      );
 
-      if (!response.ok) {
-        throw new Error("Failed to merge notes");
+      if (mergedNote) {
+        toast.success("Notes merged successfully");
+        setSelectedNotes([]);
+        setIsSelectMode(false);
+        setShowMergeDialog(false);
+        setMergeTitle("");
+      } else {
+        toast.error("Failed to merge notes");
       }
-
-      const mergedNote = await response.json();
-
-      // Remove the merged notes and add the new one
-      setNotes([
-        mergedNote,
-        ...notes.filter((note) => !selectedNotes.includes(note.id)),
-      ]);
-
-      toast.success("Notes merged successfully");
-      setSelectedNotes([]);
-      setIsSelectMode(false);
-      setShowMergeDialog(false);
-      setMergeTitle("");
     } catch (error) {
       console.error("Error merging notes:", error);
       toast.error("Failed to merge notes");
@@ -513,9 +470,9 @@ export default function SearchPage() {
               onClick={() => handleAISearch(searchQuery)}
               variant="default"
               size="sm"
-              disabled={isLoading || !searchQuery.trim()}
+              disabled={aiSearchLoading || !searchQuery.trim()}
             >
-              {isLoading ? (
+              {aiSearchLoading ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <Search className="mr-2 h-4 w-4" />
@@ -674,27 +631,10 @@ export default function SearchPage() {
                   <ContextMenuItem
                     className="text-destructive focus:text-destructive"
                     onClick={async () => {
-                      try {
-                        const response = await fetch("/api/notes", {
-                          method: "PUT",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            operation: "batchDelete",
-                            noteIds: [note.id],
-                          }),
-                        });
-
-                        if (!response.ok) {
-                          throw new Error("Failed to delete note");
-                        }
-
-                        setNotes(notes.filter((n) => n.id !== note.id));
-                        setFilteredNotes(
-                          filteredNotes.filter((n) => n.id !== note.id)
-                        );
+                      const success = await batchDeleteNotes([note.id]);
+                      if (success) {
                         toast.success("Note deleted");
-                      } catch (error) {
-                        console.error("Error deleting note:", error);
+                      } else {
                         toast.error("Failed to delete note");
                       }
                     }}
@@ -702,7 +642,7 @@ export default function SearchPage() {
                     <Trash2 className="mr-2 h-4 w-4" />
                     Delete
                   </ContextMenuItem>
-                </ContextMenuContent>{" "}
+                </ContextMenuContent>
               </ContextMenu>
             );
           })}
@@ -840,3 +780,4 @@ function LoadingState() {
     </div>
   );
 }
+             

@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
 import { useEffect, useState } from 'react';
-import { Home, PanelLeft, Settings, LogOut, FilePenLine, Files, FileSearch, KeyboardIcon } from 'lucide-react';
+import { Home, PanelLeft, Settings, LogOut, FilePenLine, Files, FileSearch, KeyboardIcon, RefreshCw } from 'lucide-react';
 // import Logo from '@/components/Logo';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,6 +16,9 @@ import { redirect, usePathname, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DotPattern } from '@/components/magicui/dot-pattern';
+import { useNotesStore } from '@/lib/stores/notes-store';
+import { useCategoriesStore } from '@/lib/stores/categories-store';
+import { toast } from 'sonner';
 
 interface NavLinkProps {
   href: string;
@@ -60,8 +63,12 @@ export default function AppLayout({
   const user = useSession();
   const router = useRouter();
   const [shortcuts, setShortcuts] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const pathname = usePathname();
   
+  const forceRefreshNotes = useNotesStore(state => state.forceRefresh);
+  const forceRefreshCategories = useCategoriesStore(state => state.forceRefresh);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Skip shortcuts if focused on editor (class: .editor)
@@ -118,6 +125,21 @@ export default function AppLayout({
   // Redirect if not authenticated after loading completes
   if(!user.data) redirect('/signin');
   
+  const handleRefreshData = async () => {
+    setIsRefreshing(true);
+    try {
+      await Promise.all([
+        forceRefreshNotes(),
+        forceRefreshCategories()
+      ]);
+      toast.success('Data refreshed successfully');
+    } catch (error) {
+      toast.error('Failed to refresh data');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   const navItems = [
     { icon: Home, name: 'Home', url: '/app' },
     { icon: FilePenLine, name: 'Write', url: '/write' },
@@ -180,7 +202,16 @@ export default function AppLayout({
           <div className='flex-1'></div>
           
           <button
-            className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground mt-auto"
+            className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+            onClick={handleRefreshData}
+            disabled={isRefreshing}
+          >
+            <RefreshCw className={`size-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span className='font-sans'>Refresh Data</span>
+          </button>
+
+          <button
+            className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
             onClick={() => setShortcuts(true)}
           >
             <KeyboardIcon className="size-4" />
@@ -304,6 +335,29 @@ export default function AppLayout({
                     <div className="text-sm">Show this dialog</div>
                     <div className="flex justify-end">
                       <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">?</kbd>
+                    </div>
+                  </motion.div>
+                  <motion.div 
+                    className="grid grid-cols-2 items-center gap-4"
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.2, delay: 0.7 }}
+                  >
+                    <div className="text-sm">Refresh Data</div>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleRefreshData}
+                        disabled={isRefreshing}
+                        className="text-xs"
+                      >
+                        {isRefreshing ? (
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                        ) : (
+                          'Refresh'
+                        )}
+                      </Button>
                     </div>
                   </motion.div>
                 </div>

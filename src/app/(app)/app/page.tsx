@@ -17,6 +17,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { useNotesStore } from "@/lib/stores/notes-store";
 
 const HomePage = () => {
   const router = useRouter();
@@ -25,8 +26,10 @@ const HomePage = () => {
   const [shortcuts, setShortcuts] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [recommendedNotes, setRecommendedNotes] = useState<any[]>([]);
   const [easterEggOpen, setEasterEggOpen] = useState(false);
+
+  // Zustand store
+  const { notes, fetchNotes, addNote, needsInitialLoad: notesNeedLoad } = useNotesStore();
 
   // Generate grid dots pattern
   const gridDots = useMemo(() => {
@@ -37,25 +40,17 @@ const HomePage = () => {
     }));
   }, []);
 
-  // Fetch recommended notes
-  useEffect(() => {
-    const fetchRecommendedNotes = async () => {
-      try {
-        const response = await fetch("/api/notes");
-        if (response.ok) {
-          const data = await response.json();
-          // Get the 3 most recent notes as recommendations
-          setRecommendedNotes(data.slice(0, 3));
-        }
-      } catch (error) {
-        console.error("Error fetching recommended notes:", error);
-      }
-    };
+  // Get the 3 most recent notes as recommendations
+  const recommendedNotes = useMemo(() => {
+    return notes.slice(0, 3);
+  }, [notes]);
 
-    if (session?.user) {
-      fetchRecommendedNotes();
+  // Fetch notes on mount only if store is empty
+  useEffect(() => {
+    if (session?.user && notesNeedLoad()) {
+      fetchNotes();
     }
-  }, [session?.user]);
+  }, [session?.user, fetchNotes, notesNeedLoad]);
 
   // Handle keyboard shortcuts
   useEffect(() => {
@@ -86,23 +81,14 @@ const HomePage = () => {
     setIsLoading(true);
     try {
       const title = quickNote.split("\n")[0].trim() || "Quick Note";
-      const response = await fetch("/api/notes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          title,
-          content: quickNote,
-        }),
-      });
+      const savedNote = await addNote(title, quickNote);
 
-      if (!response.ok) {
-        throw new Error("Failed to save note");
+      if (savedNote) {
+        toast.success("Note saved successfully");
+        setQuickNote("");
+      } else {
+        toast.error("Failed to save note");
       }
-
-      toast.success("Note saved successfully");
-      setQuickNote("");
     } catch (error) {
       toast.error("Failed to save note");
       console.error("Error saving note:", error);

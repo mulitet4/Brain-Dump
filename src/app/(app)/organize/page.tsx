@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useNotesStore } from "@/lib/stores/notes-store";
+import { useCategoriesStore } from "@/lib/stores/categories-store";
 
 interface NoteWithCategory extends Note {
   category: Category;
@@ -165,46 +167,41 @@ function CreateCategoryDialog({
 
 export default function OrganizePage() {
   const { data: session } = useSession();
-  const [notes, setNotes] = useState<NoteWithCategory[]>([]);
-  const [categories, setCategories] = useState<CategoryWithCount[]>([]);
+  
+  // Zustand stores
+  const { 
+    notes, 
+    isLoading: notesLoading, 
+    error: notesError,
+    fetchNotes,
+    updateNoteCategory,
+    needsInitialLoad: notesNeedLoad
+  } = useNotesStore();
+  
+  const { 
+    categories, 
+    isLoading: categoriesLoading, 
+    error: categoriesError,
+    fetchCategories,
+    addCategory,
+    needsInitialLoad: categoriesNeedLoad
+  } = useCategoriesStore();
+
   const [activeNote, setActiveNote] = useState<NoteWithCategory | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
 
   const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor));
+  const isLoading = notesLoading || categoriesLoading;
+  const error = notesError || categoriesError;
 
   useEffect(() => {
-    const loadData = async () => {
-      if (session?.user) {
-        try {
-          const [notesRes, categoriesRes] = await Promise.all([
-            fetch("/api/notes"),
-            fetch("/api/categories"),
-          ]);
-
-          if (!notesRes.ok || !categoriesRes.ok)
-            throw new Error("Failed to fetch data");
-
-          const [notesData, categoriesData] = await Promise.all([
-            notesRes.json(),
-            categoriesRes.json(),
-          ]);
-
-          setNotes(notesData);
-          setCategories(categoriesData);
-        } catch (error) {
-          console.error("Error loading data:", error);
-          setError("Failed to load data");
-        } finally {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    loadData();
-  }, [session?.user]);
+    if (session?.user) {
+      // Only fetch if stores need initial load
+      if (notesNeedLoad()) fetchNotes();
+      if (categoriesNeedLoad()) fetchCategories();
+    }
+  }, [session?.user, fetchNotes, fetchCategories, notesNeedLoad, categoriesNeedLoad]);
 
   function getCirclePosition(index: number, total: number, radius: number) {
     const angle = (2 * Math.PI * index) / total;
@@ -251,30 +248,8 @@ export default function OrganizePage() {
     const categoryId = over.id;
     const targetCategory = categories.find((c) => c.id === categoryId);
 
-    setNotes(
-      notes.map((note) =>
-        note.id === noteId
-          ? { ...note, categoryId: String(categoryId), category: targetCategory as Category }
-          : note
-      )
-    );
-
     toast.promise(
-      fetch("/api/notes", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ noteId, categoryId }),
-      })
-        .then(async (response) => {
-          if (!response.ok) throw new Error("Failed to update note category");
-          const updatedNote = await response.json();
-          return updatedNote;
-        })
-        .catch((error) => {
-          console.error("Error updating note category:", error);
-          setError("Failed to update note category");
-          setNotes(notes);
-        }),
+      updateNoteCategory(String(noteId), String(categoryId)),
       {
         loading: `Moving note to ${targetCategory?.name}...`,
         success: `Note moved to ${targetCategory?.name}`,
@@ -288,21 +263,11 @@ export default function OrganizePage() {
   };
 
   const handleCreateCategory = async (name: string) => {
-    try {
-      const response = await fetch("/api/categories", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-
-      if (!response.ok) throw new Error("Failed to create category");
-
-      const newCategory = await response.json();
-      setCategories([...categories, newCategory]);
+    const newCategory = await addCategory(name);
+    if (newCategory) {
       toast.success("Category created successfully");
-    } catch (error) {
-      console.error("Error creating category:", error);
-      throw error;
+    } else {
+      throw new Error("Failed to create category");
     }
   };
 
