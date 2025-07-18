@@ -1,7 +1,7 @@
 import prisma from './prisma';
 import { Note, Category } from '@prisma/client';
 
-export async function createNote(userId: string, title: string, content: string, categoryId?: string) {
+export async function createNote(userId: string, title: string, content: string, categoryId?: string, id?: string) {
   // If no category is provided, use or create an "Uncategorized" category
   let category = categoryId ? await prisma.category.findUnique({
     where: { id: categoryId }
@@ -21,13 +21,20 @@ export async function createNote(userId: string, title: string, content: string,
     });
   }
 
+  const noteData: any = {
+    title,
+    content,
+    userId,
+    categoryId: category.id
+  };
+
+  // Support for offline-generated IDs
+  if (id) {
+    noteData.id = id;
+  }
+
   return prisma.note.create({
-    data: {
-      title,
-      content,
-      userId,
-      categoryId: category.id
-    },
+    data: noteData,
     include: {
       category: true
     }
@@ -127,5 +134,17 @@ export async function mergeNotes(noteIds: string[], userId: string, title?: stri
   });
 
   return mergedNote;
+}
+
+export async function getNote(id: string, userId: string) {
+  return prisma.note.findFirst({
+    where: { 
+      id,
+      userId 
+    },
+    include: {
+      category: true
+    }
+  });
 }
 

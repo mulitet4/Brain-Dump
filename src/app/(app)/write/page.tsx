@@ -3,11 +3,11 @@
 import { useState } from "react"
 import { toast } from "sonner"
 import NoteEditor from "@/components/app/note-editor"
-import { useNotesStore } from "@/lib/stores/notes-store"
+import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store"
 
 export default function WritePage() {
   const [isSaving, setIsSaving] = useState(false);
-  const addNote = useNotesStore(state => state.addNote);
+  const addNote = useOfflineNotesStore(state => state.addNote);
   
   const handleSaveNote = async (_title: string, content: string) => {
     setIsSaving(true);

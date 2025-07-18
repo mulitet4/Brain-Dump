@@ -37,13 +37,14 @@ export async function POST(req: NextRequest) {
     }
     
     // Handle single category creation
-    const { name } = body;
+    const { id, name } = body;
     
     if (!name || !name.trim()) {
       return NextResponse.json({ error: 'Category name is required' }, { status: 400 });
     }
     
-    const category = await createCategory(session.user.id, name.trim());
+    // Support for offline-generated IDs
+    const category = await createCategory(session.user.id, name.trim(), id);
     return NextResponse.json(category);
   } catch (error: any) {
     console.error('Error creating category:', error);

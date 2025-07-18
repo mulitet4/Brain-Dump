@@ -46,14 +46,15 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import Masonry from "react-masonry-css";
-import { useNotesStore } from "@/lib/stores/notes-store";
-import { useCategoriesStore } from "@/lib/stores/categories-store";
+import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
+import { useOfflineCategoriesStore } from "@/lib/stores/offline-categories-store";
+import { OfflineNote, OfflineCategory } from "@/lib/controllers/offline-db";
 
-interface NoteWithCategory extends Note {
-  category: Category;
+interface NoteWithCategory extends OfflineNote {
+  category?: OfflineCategory;
 }
 
-interface CategoryWithCount extends Category {
+interface CategoryWithCount extends OfflineCategory {
   _count: {
     notes: number;
   };
@@ -75,7 +76,7 @@ export default function SearchPage() {
     mergeNotes,
     searchNotesAI,
     needsInitialLoad: notesNeedLoad
-  } = useNotesStore();
+  } = useOfflineNotesStore();
   
   const { 
     categories, 
@@ -83,7 +84,7 @@ export default function SearchPage() {
     error: categoriesError,
     fetchCategories,
     needsInitialLoad: categoriesNeedLoad
-  } = useCategoriesStore();
+  } = useOfflineCategoriesStore();
 
   const [filteredNotes, setFilteredNotes] = useState<NoteWithCategory[]>([]);
   const [searchQuery, setSearchQuery] = useState(
@@ -106,7 +107,7 @@ export default function SearchPage() {
   const clearFilters = useCallback(() => {
     setSearchQuery("");
     setSelectedCategories([]);
-    setFilteredNotes(notes);
+    setFilteredNotes(notes as NoteWithCategory[]);
     setIsAISearch(false);
     router.push("/search");
   }, [notes, router]);
@@ -159,9 +160,9 @@ export default function SearchPage() {
     if (searchParams?.get("q")) {
       const query = searchParams.get("q") || "";
       setSearchQuery(query);
-      filterNotes(notes, query, []);
+      filterNotes(notes as NoteWithCategory[], query, []);
     } else {
-      setFilteredNotes(notes);
+      setFilteredNotes(notes as NoteWithCategory[]);
     }
   }, [notes, searchParams]);
 
@@ -169,7 +170,7 @@ export default function SearchPage() {
   const handleAISearch = async (query: string) => {
     if (!query.trim()) {
       setIsAISearch(false);
-      filterNotes(notes, searchQuery, selectedCategories);
+      filterNotes(notes as NoteWithCategory[], searchQuery, selectedCategories);
       return;
     }
 
@@ -177,13 +178,13 @@ export default function SearchPage() {
 
     try {
       const results = await searchNotesAI(query);
-      setFilteredNotes(results);
+      setFilteredNotes(results as NoteWithCategory[]);
       setIsAISearch(true);
     } catch (error) {
       console.error("Error during AI search:", error);
       toast.error("AI search failed. Showing regular results instead.");
       setIsAISearch(false);
-      filterNotes(notes, searchQuery, selectedCategories);
+      filterNotes(notes as NoteWithCategory[], searchQuery, selectedCategories);
     } finally {
       setAiSearchLoading(false);
     }
@@ -213,7 +214,7 @@ export default function SearchPage() {
   // Update filtered notes when search query or selected categories change
   useEffect(() => {
     if (!isAISearch) {
-      filterNotes(notes, searchQuery, selectedCategories);
+      filterNotes(notes as NoteWithCategory[], searchQuery, selectedCategories);
     }
   }, [searchQuery, selectedCategories, notes, isAISearch]);
 
@@ -301,7 +302,7 @@ export default function SearchPage() {
         setFilteredNotes(
           filteredNotes.map((note) =>
             note.id === editingNote.id
-              ? { ...updatedNote, category: note.category }
+              ? { ...updatedNote, category: note.category } as NoteWithCategory
               : note
           )
         );

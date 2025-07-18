@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { useNotesStore } from "@/lib/stores/notes-store";
+import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 
 const HomePage = () => {
   const router = useRouter();
@@ -29,7 +29,7 @@ const HomePage = () => {
   const [easterEggOpen, setEasterEggOpen] = useState(false);
 
   // Zustand store
-  const { notes, fetchNotes, addNote, needsInitialLoad: notesNeedLoad } = useNotesStore();
+  const { notes, fetchNotes, addNote, needsInitialLoad: notesNeedLoad } = useOfflineNotesStore();
 
   // Generate grid dots pattern
   const gridDots = useMemo(() => {

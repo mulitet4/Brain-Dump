@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Plus, Edit2, Trash2, FolderOpen, AlertTriangle } from "lucide-react";
+import { useOfflineCategoriesStore } from "@/lib/stores/offline-categories-store";
 
 interface Category {
   id: string;
@@ -22,8 +23,15 @@ interface Category {
 
 export default function CategoriesPage() {
   const { data: session } = useSession();
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { 
+    categories, 
+    isLoading, 
+    fetchCategories, 
+    addCategory,
+    updateCategory,
+    deleteCategory 
+  } = useOfflineCategoriesStore();
+  
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -32,23 +40,10 @@ export default function CategoriesPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    fetchCategories();
-  }, []);
-
-  const fetchCategories = async () => {
-    try {
-      const response = await fetch("/api/categories");
-      if (response.ok) {
-        const data = await response.json();
-        setCategories(data);
-      }
-    } catch (error) {
-      console.error("Error fetching categories:", error);
-      toast.error("Failed to load categories");
-    } finally {
-      setIsLoading(false);
+    if (session?.user) {
+      fetchCategories();
     }
-  };
+  }, [session?.user, fetchCategories]);
 
   const handleCreateCategory = async () => {
     if (!categoryName.trim()) {
@@ -58,25 +53,15 @@ export default function CategoriesPage() {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch("/api/categories", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          name: categoryName.trim(),
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to create category");
+      const category = await addCategory(categoryName.trim());
+      
+      if (category) {
+        toast.success("Category created successfully");
+        setCategoryName("");
+        setIsCreateDialogOpen(false);
+      } else {
+        toast.error("Failed to create category");
       }
-
-      toast.success("Category created successfully");
-      setCategoryName("");
-      setIsCreateDialogOpen(false);
-      fetchCategories();
     } catch (error: any) {
       toast.error(error.message || "Failed to create category");
     } finally {
@@ -92,26 +77,16 @@ export default function CategoriesPage() {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch(`/api/categories/${selectedCategory.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          name: categoryName.trim(),
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to update category");
+      const category = await updateCategory(selectedCategory.id, categoryName.trim());
+      
+      if (category) {
+        toast.success("Category updated successfully");
+        setCategoryName("");
+        setSelectedCategory(null);
+        setIsEditDialogOpen(false);
+      } else {
+        toast.error("Failed to update category");
       }
-
-      toast.success("Category updated successfully");
-      setCategoryName("");
-      setSelectedCategory(null);
-      setIsEditDialogOpen(false);
-      fetchCategories();
     } catch (error: any) {
       toast.error(error.message || "Failed to update category");
     } finally {
@@ -124,22 +99,19 @@ export default function CategoriesPage() {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch(`/api/categories/${selectedCategory.id}`, {
-        method: "DELETE",
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to delete category");
+      const success = await deleteCategory(selectedCategory.id);
+      
+      if (success) {
+        toast.success(
+          selectedCategory._count.notes > 0
+            ? `Category deleted. ${selectedCategory._count.notes} notes moved to uncategorized`
+            : "Category deleted successfully"
+        );
+        setSelectedCategory(null);
+        setIsDeleteDialogOpen(false);
+      } else {
+        toast.error("Failed to delete category");
       }
-
-      toast.success(
-        selectedCategory._count.notes > 0
-          ? `Category deleted. ${selectedCategory._count.notes} notes moved to uncategorized`
-          : "Category deleted successfully"
-      );
-      setSelectedCategory(null);
-      setIsDeleteDialogOpen(false);
-      fetchCategories();
     } catch (error) {
       toast.error("Failed to delete category");
     } finally {

@@ -1,14 +1,27 @@
-const CACHE_VERSION = "2";
+const CACHE_VERSION = "3";
 const CACHE_NAME = `brain-dump-v${CACHE_VERSION}`;
 const RUNTIME_CACHE = `brain-dump-runtime-v${CACHE_VERSION}`;
 
 const urlsToCache = [
   "/",
   "/app",
+  "/write",
+  "/organize",
+  "/search",
+  "/settings",
   "/offline",
   "/manifest.json",
+  "/favicon.ico",
+  // Icons (all sizes from manifest)
+  "/icons/icon-72x72.png",
+  "/icons/icon-96x96.png",
+  "/icons/icon-128x128.png",
+  "/icons/icon-144x144.png",
+  "/icons/icon-152x152.png",
   "/icons/icon-192x192.png",
+  "/icons/icon-384x384.png",
   "/icons/icon-512x512.png",
+  // Add any other static assets needed for the app shell here
 ];
 
 // Install event
@@ -48,6 +61,30 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Background Sync event
+self.addEventListener("sync", (event) => {
+  if (event.tag === "background-sync") {
+    event.waitUntil(doBackgroundSync());
+  }
+});
+
+async function doBackgroundSync() {
+  try {
+    // Notify the main app that background sync is happening
+    const clients = await self.clients.matchAll();
+    clients.forEach((client) => {
+      client.postMessage({
+        type: "BACKGROUND_SYNC",
+        timestamp: new Date().toISOString(),
+      });
+    });
+
+    console.log("Background sync completed");
+  } catch (error) {
+    console.error("Background sync failed:", error);
+  }
+}
+
 // Fetch event with network-first strategy for API calls
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -69,7 +106,23 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => {
           // Fallback to cache for API requests
-          return caches.match(request);
+          return caches.match(request).then((cachedResponse) => {
+            if (cachedResponse) {
+              return cachedResponse;
+            }
+            // If no cached response, return a custom offline response for API calls
+            return new Response(
+              JSON.stringify({
+                error: "Offline",
+                message: "This request requires an internet connection",
+              }),
+              {
+                status: 503,
+                statusText: "Service Unavailable",
+                headers: { "Content-Type": "application/json" },
+              }
+            );
+          });
         })
     );
     return;
@@ -111,4 +164,20 @@ self.addEventListener("fetch", (event) => {
       });
     })
   );
+});
+
+// Handle periodic background sync registration
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "REGISTER_BACKGROUND_SYNC") {
+    event.waitUntil(
+      self.registration.sync
+        .register("background-sync")
+        .then(() => {
+          console.log("Background sync registered");
+        })
+        .catch((error) => {
+          console.error("Background sync registration failed:", error);
+        })
+    );
+  }
 });

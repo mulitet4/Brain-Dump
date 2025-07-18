@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getInitials } from "@/lib/utils";
+import { SyncStatusDetails } from "@/components/app/sync-status-indicator";
 
 export default function SettingsPage() {
   const { data: session, update } = useSession();
@@ -105,6 +106,19 @@ export default function SettingsPage() {
               {isSaving ? "Saving..." : "Save Changes"}
             </Button>
           </form>
+        </CardContent>
+      </Card>
+
+      {/* Sync Status Section */}
+      <Card className="border border-border bg-background bottom-shadow">
+        <CardHeader>
+          <CardTitle>Sync Status</CardTitle>
+          <CardDescription>
+            Monitor your offline data synchronization status
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <SyncStatusDetails />
         </CardContent>
       </Card>
     </div>

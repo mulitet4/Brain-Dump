@@ -12,8 +12,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { title, content } = await req.json();
-    const note = await createNote(session.user.id, title, content);
+    const { id, title, content, categoryId } = await req.json();
+    
+    // Support for offline-generated IDs
+    const note = await createNote(session.user.id, title, content, categoryId, id);
     return NextResponse.json(note);
   } catch (error) {
     console.error('Error creating note:', error);

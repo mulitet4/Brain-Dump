@@ -16,9 +16,11 @@ import { redirect, usePathname, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DotPattern } from '@/components/magicui/dot-pattern';
-import { useNotesStore } from '@/lib/stores/notes-store';
-import { useCategoriesStore } from '@/lib/stores/categories-store';
+import { useOfflineNotesStore } from '@/lib/stores/offline-notes-store';
+import { useOfflineCategoriesStore } from '@/lib/stores/offline-categories-store';
 import { toast } from 'sonner';
+import OfflineProvider from '@/components/app/offline-provider';
+import { SyncStatusBadge } from '@/components/app/sync-status-indicator';
 
 interface NavLinkProps {
   href: string;
@@ -66,8 +68,8 @@ export default function AppLayout({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const pathname = usePathname();
   
-  const forceRefreshNotes = useNotesStore(state => state.forceRefresh);
-  const forceRefreshCategories = useCategoriesStore(state => state.forceRefresh);
+  const forceRefreshNotes = useOfflineNotesStore(state => state.forceRefresh);
+  const forceRefreshCategories = useOfflineCategoriesStore(state => state.forceRefresh);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -155,223 +157,215 @@ export default function AppLayout({
 
   
   return (
-    <div className="flex min-h-screen w-full flex-col bg-background">
-      {/* Fixed dot pattern background for entire app */}
-      <div className="fixed inset-0 z-0 opacity-30 pointer-events-none">
-        <DotPattern />
-      </div>
+    <OfflineProvider>
+      <div className="flex min-h-screen w-full flex-col bg-background">
+        {/* Fixed dot pattern background for entire app */}
+        <div className="fixed inset-0 z-0 opacity-30 pointer-events-none">
+          <DotPattern />
+        </div>
 
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex z-20">
-        <nav className="flex w-full flex-col space-y-1 px-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger className="flex w-full flex-row items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground transition-all hover:bg-foreground/10 hover:text-accent-foreground">
-              <div className="flex size-8 items-center justify-center rounded-md bg-gradient-to-b from-primary/50 to-primary/15 p-1 font-semibold text-foreground">
-                <span>{user.data.user.email.charAt(0).toUpperCase()}</span>
+        {/* Desktop sidebar */}
+        <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex z-20">
+          <div className="flex h-full w-full flex-col justify-between px-3">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 px-3 py-2">
+                {/* <Logo className="h-6 w-6" /> */}
+                <h1 className="text-lg font-semibold">Brain Dump</h1>
               </div>
-              <span className="text-base">{user.data.user.name.split('@')[0]}</span>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              side="bottom"
-              sideOffset={-5}
-              className="mt-2 w-[230px] border-foreground/60 p-2"
-            >
-              <Link
-                href="/log-out"
-                className="flex cursor-pointer flex-row items-center space-x-2 rounded-sm px-2 py-[.4rem] hover:bg-accent"
+              
+              {/* Sync status indicator */}
+              <div className="px-3">
+                <SyncStatusBadge />
+              </div>
+
+              <nav className="space-y-1">
+                {topNavItems.map((item) => (
+                  <NavLink
+                    key={item.url}
+                    href={item.url}
+                    className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary hover:bg-accent"
+                  >
+                    <item.icon className="h-4 w-4" />
+                    {item.name}
+                  </NavLink>
+                ))}
+              </nav>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+                onClick={handleRefreshData}
+                disabled={isRefreshing}
               >
-                <LogOut className="mt-[2px] size-4" />
-                <p className="text-sm">Log out</p>
-              </Link>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <RefreshCw className={`size-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span className='font-sans'>Refresh Data</span>
+              </button>
 
-          <div className="h-4" />
-
-          {topNavItems.map((item) => (
-            <NavLink
-              key={item.url}
-              href={item.url}
-              className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
-            >
-              <item.icon className="h-4 w-4" />
-              <span className='font-sans'>{item.name}</span>
-            </NavLink>
-          ))}
-
-          <div className='flex-1'></div>
-          
-          <button
-            className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
-            onClick={handleRefreshData}
-            disabled={isRefreshing}
-          >
-            <RefreshCw className={`size-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span className='font-sans'>Refresh Data</span>
-          </button>
-
-          <button
-            className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
-            onClick={() => setShortcuts(true)}
-          >
-            <KeyboardIcon className="size-4" />
-            <span className='font-sans'>Shortcuts</span>
-          </button>
-
-
-          {bottomNavItems.map((item) => (
-            <NavLink
-              key={item.url}
-              href={item.url}
-              className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
-            >
-              <item.icon className="h-4 w-4" />
-              <span className='font-sans'>{item.name}</span>
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
-
-      <div className="flex flex-1 flex-col sm:pl-[250px]">
-        <main className={`flex-1 ${(pathname.split('/')[1] !== 'write' && pathname.split('/')[1] !== 'organize') && 'pb-24'} sm:pb-0 z-10 relative`}>{children}</main>
-
-        {/* Mobile bottom navbar - floating */}
-        <nav className="fixed bottom-4 left-4 right-4 z-50 rounded-lg border border-foreground/20 bg-background/85 backdrop-blur-md py-2 sm:hidden shadow-lg">
-          <div className="grid grid-cols-5 gap-4 px-2">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.url}
-                href={item.url}
-                className="flex flex-col items-center justify-center p-2 rounded-md hover:bg-foreground/10 text-center"
+              <button
+                className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+                onClick={() => setShortcuts(true)}
               >
-                <item.icon className="h-5 w-5" />
-                <span className="text-[0.6rem] text-muted-foreground mt-1 w-full truncate">{item.name}</span>
-              </NavLink>
-            ))}
+                <KeyboardIcon className="size-4" />
+                <span className='font-sans'>Shortcuts</span>
+              </button>
+
+
+              {bottomNavItems.map((item) => (
+                <NavLink
+                  key={item.url}
+                  href={item.url}
+                  className="flex items-center gap-2 rounded-md px-2 py-[.4rem] text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+                >
+                  <item.icon className="h-4 w-4" />
+                  <span className='font-sans'>{item.name}</span>
+                </NavLink>
+              ))}
+            </div>
           </div>
-        </nav>
+        </aside>
+
+        <div className="flex flex-1 flex-col sm:pl-[250px]">
+          <main className={`flex-1 ${(pathname.split('/')[1] !== 'write' && pathname.split('/')[1] !== 'organize') && 'pb-24'} sm:pb-0 z-10 relative`}>{children}</main>
+
+          {/* Mobile bottom navbar - floating */}
+          <nav className="fixed bottom-4 left-4 right-4 z-50 rounded-lg border border-foreground/20 bg-background/85 backdrop-blur-md py-2 sm:hidden shadow-lg">
+            <div className="grid grid-cols-5 gap-4 px-2">
+              {navItems.map((item) => (
+                <NavLink
+                  key={item.url}
+                  href={item.url}
+                  className="flex flex-col items-center justify-center p-2 rounded-md hover:bg-foreground/10 text-center"
+                >
+                  <item.icon className="h-5 w-5" />
+                  <span className="text-[0.6rem] text-muted-foreground mt-1 w-full truncate">{item.name}</span>
+                </NavLink>
+              ))}
+            </div>
+          </nav>
+        </div>
+
+        {/* Keyboard shortcuts dialog */}
+        <AnimatePresence>
+          {shortcuts && (
+            <Dialog open={shortcuts} onOpenChange={setShortcuts}>
+              <DialogContent className="sm:max-w-md rounded-none border-border bg-background/70 backdrop-blur-md z-50">
+                <motion.div
+                  initial={{ opacity: 0, y: -20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 20 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <DialogHeader>
+                    <DialogTitle>Keyboard Shortcuts</DialogTitle>
+                    <DialogDescription>
+                      Master these shortcuts to navigate faster
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="grid gap-4 py-4">
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.1 }}
+                    >
+                      <div className="text-sm">Go Home</div>
+                      <div className="flex justify-end">
+                        <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+H</kbd>
+                      </div>
+                    </motion.div>
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.2 }}
+                    >
+                      <div className="text-sm">New Note</div>
+                      <div className="flex justify-end">
+                        <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+N</kbd>
+                      </div>
+                    </motion.div>
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.3 }}
+                    >
+                      <div className="text-sm">Organize Notes</div>
+                      <div className="flex justify-end">
+                        <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+O</kbd>
+                      </div>
+                    </motion.div>
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.4 }}
+                    >
+                      <div className="text-sm">Search</div>
+                      <div className="flex justify-end">
+                        <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+K</kbd>
+                      </div>
+                    </motion.div>
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.5 }}
+                    >
+                      <div className="text-sm">Settings</div>
+                      <div className="flex justify-end">
+                        <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+G</kbd>
+                      </div>
+                    </motion.div>
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.6 }}
+                    >
+                      <div className="text-sm">Show this dialog</div>
+                      <div className="flex justify-end">
+                        <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">?</kbd>
+                      </div>
+                    </motion.div>
+                    <motion.div 
+                      className="grid grid-cols-2 items-center gap-4"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: 0.7 }}
+                    >
+                      <div className="text-sm">Refresh Data</div>
+                      <div className="flex justify-end">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleRefreshData}
+                          disabled={isRefreshing}
+                          className="text-xs"
+                        >
+                          {isRefreshing ? (
+                            <RefreshCw className="h-3 w-3 animate-spin" />
+                          ) : (
+                            'Refresh'
+                          )}
+                        </Button>
+                      </div>
+                    </motion.div>
+                  </div>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" className="rounded-none backdrop-blur-sm bg-background/50" onClick={() => setShortcuts(false)}>
+                      Close
+                    </Button>
+                  </DialogFooter>
+                </motion.div>
+              </DialogContent>
+            </Dialog>
+          )}
+        </AnimatePresence>
+        <Toaster />
       </div>
-
-      {/* Keyboard shortcuts dialog */}
-      <AnimatePresence>
-        {shortcuts && (
-          <Dialog open={shortcuts} onOpenChange={setShortcuts}>
-            <DialogContent className="sm:max-w-md rounded-none border-border bg-background/70 backdrop-blur-md z-50">
-              <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 20 }}
-                transition={{ duration: 0.2 }}
-              >
-                <DialogHeader>
-                  <DialogTitle>Keyboard Shortcuts</DialogTitle>
-                  <DialogDescription>
-                    Master these shortcuts to navigate faster
-                  </DialogDescription>
-                </DialogHeader>
-
-                <div className="grid gap-4 py-4">
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.1 }}
-                  >
-                    <div className="text-sm">Go Home</div>
-                    <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+H</kbd>
-                    </div>
-                  </motion.div>
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.2 }}
-                  >
-                    <div className="text-sm">New Note</div>
-                    <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+N</kbd>
-                    </div>
-                  </motion.div>
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.3 }}
-                  >
-                    <div className="text-sm">Organize Notes</div>
-                    <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+O</kbd>
-                    </div>
-                  </motion.div>
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.4 }}
-                  >
-                    <div className="text-sm">Search</div>
-                    <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+K</kbd>
-                    </div>
-                  </motion.div>
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.5 }}
-                  >
-                    <div className="text-sm">Settings</div>
-                    <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">Shift+G</kbd>
-                    </div>
-                  </motion.div>
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.6 }}
-                  >
-                    <div className="text-sm">Show this dialog</div>
-                    <div className="flex justify-end">
-                      <kbd className="rounded-none bg-muted px-2 py-0.5 text-xs">?</kbd>
-                    </div>
-                  </motion.div>
-                  <motion.div 
-                    className="grid grid-cols-2 items-center gap-4"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.2, delay: 0.7 }}
-                  >
-                    <div className="text-sm">Refresh Data</div>
-                    <div className="flex justify-end">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRefreshData}
-                        disabled={isRefreshing}
-                        className="text-xs"
-                      >
-                        {isRefreshing ? (
-                          <RefreshCw className="h-3 w-3 animate-spin" />
-                        ) : (
-                          'Refresh'
-                        )}
-                      </Button>
-                    </div>
-                  </motion.div>
-                </div>
-                <DialogFooter>
-                  <Button type="button" variant="outline" className="rounded-none backdrop-blur-sm bg-background/50" onClick={() => setShortcuts(false)}>
-                    Close
-                  </Button>
-                </DialogFooter>
-              </motion.div>
-            </DialogContent>
-          </Dialog>
-        )}
-      </AnimatePresence>
-      <Toaster />
-    </div>
+    </OfflineProvider>
   );
 }

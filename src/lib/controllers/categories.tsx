@@ -14,12 +14,19 @@ export async function getCategories(userId: string) {
   });
 }
 
-export async function createCategory(userId: string, name: string) {
+export async function createCategory(userId: string, name: string, id?: string) {
+  const categoryData: any = {
+    name,
+    userId
+  };
+
+  // Support for offline-generated IDs
+  if (id) {
+    categoryData.id = id;
+  }
+
   return prisma.category.create({
-    data: {
-      name,
-      userId
-    }
+    data: categoryData
   });
 }
 

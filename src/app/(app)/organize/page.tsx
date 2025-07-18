@@ -29,8 +29,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useNotesStore } from "@/lib/stores/notes-store";
-import { useCategoriesStore } from "@/lib/stores/categories-store";
+import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
+import { useOfflineCategoriesStore } from "@/lib/stores/offline-categories-store";
 
 interface NoteWithCategory extends Note {
   category: Category;
@@ -176,7 +176,7 @@ export default function OrganizePage() {
     fetchNotes,
     updateNoteCategory,
     needsInitialLoad: notesNeedLoad
-  } = useNotesStore();
+  } = useOfflineNotesStore();
   
   const { 
     categories, 
@@ -185,7 +185,7 @@ export default function OrganizePage() {
     fetchCategories,
     addCategory,
     needsInitialLoad: categoriesNeedLoad
-  } = useCategoriesStore();
+  } = useOfflineCategoriesStore();
 
   const [activeNote, setActiveNote] = useState<NoteWithCategory | null>(null);
   const [isDragging, setIsDragging] = useState(false);
