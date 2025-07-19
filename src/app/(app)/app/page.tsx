@@ -1,5 +1,8 @@
 "use client";
 
+// Force dynamic rendering - opt out of prerendering
+export const dynamic = 'force-dynamic';
+
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";

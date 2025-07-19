@@ -1,5 +1,8 @@
 "use client";
 
+// Force dynamic rendering - opt out of prerendering
+export const dynamic = 'force-dynamic';
+
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";

@@ -1,5 +1,8 @@
 "use client";
 
+// Force dynamic rendering - opt out of prerendering
+export const dynamic = 'force-dynamic';
+
 import { useState, useEffect, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -781,4 +784,3 @@ function LoadingState() {
     </div>
   );
 }
-             

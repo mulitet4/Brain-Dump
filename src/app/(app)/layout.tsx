@@ -1,5 +1,8 @@
 "use client";
 
+// Force dynamic rendering - opt out of prerendering
+export const dynamic = 'force-dynamic';
+
 import { useEffect, useState } from 'react';
 import { Home, PanelLeft, Settings, LogOut, FilePenLine, Files, FileSearch, KeyboardIcon, RefreshCw } from 'lucide-react';
 // import Logo from '@/components/Logo';

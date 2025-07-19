@@ -1,5 +1,8 @@
 "use client"
 
+// Force dynamic rendering - opt out of prerendering
+export const dynamic = 'force-dynamic';
+
 import { useState } from "react"
 import { toast } from "sonner"
 import NoteEditor from "@/components/app/note-editor"
