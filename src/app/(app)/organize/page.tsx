@@ -31,12 +31,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 import { useOfflineCategoriesStore } from "@/lib/stores/offline-categories-store";
+import { OfflineNote, OfflineCategory } from "@/lib/controllers/offline-db";
 
-interface NoteWithCategory extends Note {
-  category: Category;
+interface OfflineNoteWithCategory extends OfflineNote {
+  category?: OfflineCategory;
 }
 
-interface CategoryWithCount extends Category {
+interface CategoryWithCount extends OfflineCategory {
   _count: {
     notes: number;
   };
@@ -48,7 +49,7 @@ function DraggableNote({
   index,
   total,
 }: {
-  note: NoteWithCategory;
+  note: OfflineNoteWithCategory;
   style?: React.CSSProperties;
   index: number;
   total: number;
@@ -187,7 +188,7 @@ export default function OrganizePage() {
     needsInitialLoad: categoriesNeedLoad
   } = useOfflineCategoriesStore();
 
-  const [activeNote, setActiveNote] = useState<NoteWithCategory | null>(null);
+  const [activeNote, setActiveNote] = useState<OfflineNoteWithCategory | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
 
