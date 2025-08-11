@@ -11,22 +11,33 @@ generator client {
 }
 
 
-// Razorpay Subscription Model
+// Lemon Squeezy Subscription Model
 model Subscription {
-  id                String    @id @default(uuid())
-  razorpayId        String    @unique
-  customerId        String
-  planId            String
-  status            String    // active, cancelled, expired, etc.
-  currentPeriodStart DateTime
-  currentPeriodEnd   DateTime
-  cancelAtPeriodEnd Boolean   @default(false)
-  trialEnd          DateTime?
-  userId            String    @unique
-  user              User      @relation(fields: [userId], references: [id])
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  @@index([razorpayId])
+  id                    String    @id @default(uuid())
+  lemonSqueezyId        String    @unique
+  orderId               String
+  orderItemId           String
+  productId             String
+  variantId             String
+  productName           String
+  variantName           String
+  userName              String
+  userEmail             String
+  status                String    // on_trial, active, paused, past_due, unpaid, cancelled, expired
+  statusFormatted       String
+  trialEndsAt           DateTime?
+  billingAnchor         Int?
+  renewsAt              DateTime?
+  endsAt                DateTime?
+  customerId            String
+  storeId               String
+  userId                String    @unique
+  user                  User      @relation(fields: [userId], references: [id])
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  
+  @@index([lemonSqueezyId])
+  @@index([status])
 }
 
 model WebhookEvent {
@@ -87,15 +98,9 @@ model User {
   onboardingComplete Boolean       @default(false)
   accounts          Account[]
   sessions          Session[]
-  subscriptions     Subscription[]
+  purchases         Subscription[]
   categories        Category[]
   notes             Note[]
-}
-
-model WaitingList {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  createdAt DateTime @default(now())
 }
 
 model Category {

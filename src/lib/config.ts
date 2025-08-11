@@ -1,49 +1,35 @@
+import { SUBSCRIPTION_PRICE, SUBSCRIPTION_CURRENCY } from '@/lib/controllers/subscriptions';
+
 export const pricingConfig = {
   plans: [
     {
       id: "free",
       name: "Free",
-      description: "Perfect for side projects and hobbyists",
+      description: "Perfect for getting started",
       price: 0,
       interval: "month",
-      features: ["5 documents", "Basic analytics", "24-hour support response time"],
+      features: ["5 notes", "Basic search", "Limited categories"],
       popular: false,
-      razorpayPlanId: null,
     },
     {
       id: "pro",
       name: "Pro",
-      description: "For professionals and small teams",
-      price: 999, // in paise (₹9.99)
+      description: "For power users and professionals",
+      price: SUBSCRIPTION_PRICE,
       interval: "month",
       features: [
-        "Unlimited documents",
-        "Advanced analytics",
-        "4-hour support response time",
-        "Priority access to new features",
+        "Unlimited notes and categories",
+        "AI-powered search and organization",
+        "Offline sync across devices",
+        "Priority support",
+        "Advanced export options",
+        "Custom themes and layouts",
       ],
       popular: true,
-      razorpayPlanId: "plan_pro_monthly",
-    },
-    {
-      id: "enterprise",
-      name: "Enterprise",
-      description: "For large teams and organizations",
-      price: 4999, // in paise (₹49.99)
-      interval: "month",
-      features: [
-        "Everything in Pro",
-        "Custom integrations",
-        "Dedicated support",
-        "Custom branding",
-        "SSO authentication",
-      ],
-      popular: false,
-      razorpayPlanId: "plan_enterprise_monthly",
     },
   ],
-  currency: "INR",
-  billingIntervals: ["month", "year"],
+  currency: SUBSCRIPTION_CURRENCY,
+  billingIntervals: ["month"],
 }
 
 export const siteConfig = {

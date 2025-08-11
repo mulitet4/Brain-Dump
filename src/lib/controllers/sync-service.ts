@@ -1,4 +1,13 @@
-import { offlineDB, OfflineNote, OfflineCategory, SyncQueue } from './offline-db';
+import type { OfflineNote, OfflineCategory, SyncQueue } from './offline-db';
+
+// Dynamic import for browser-only dependencies
+let offlineDB: any = null;
+
+if (typeof window !== 'undefined') {
+  import('./offline-db').then((module) => {
+    offlineDB = module.offlineDB;
+  });
+}
 
 export interface SyncStatus {
   isOnline: boolean;
@@ -14,18 +23,23 @@ export interface SyncStatus {
 }
 
 export class SyncService {
-  private isOnline = navigator.onLine;
+  private isOnline = typeof navigator !== 'undefined' ? navigator.onLine : false;
   private isSyncing = false;
   private syncInterval?: NodeJS.Timeout;
   private listeners: Array<(status: SyncStatus) => void> = [];
   private retryTimeout?: NodeJS.Timeout;
 
   constructor() {
-    this.setupOnlineListener();
-    this.startPeriodicSync();
+    // Only initialize if we're in the browser
+    if (typeof window !== 'undefined') {
+      this.setupOnlineListener();
+      this.startPeriodicSync();
+    }
   }
 
   private setupOnlineListener() {
+    if (typeof window === 'undefined') return;
+    
     window.addEventListener('online', () => {
       this.isOnline = true;
       this.notifyStatusChange();
@@ -58,6 +72,9 @@ export class SyncService {
   }
 
   private async notifyStatusChange() {
+    // Don't attempt to access offlineDB during SSR
+    if (typeof window === 'undefined' || !offlineDB) return;
+    
     const pendingOperations = await offlineDB.syncQueue.count();
     const syncErrors = await this.getSyncErrors();
     const lastSyncTime = await offlineDB.getSyncMeta('lastSyncTime');
@@ -74,6 +91,8 @@ export class SyncService {
   }
 
   private async getSyncErrors() {
+    if (!offlineDB) return [];
+    
     const failedItems = await offlineDB.syncQueue
       .where('retryCount')
       .aboveOrEqual(3)
@@ -88,7 +107,7 @@ export class SyncService {
   }
 
   public async triggerSync() {
-    if (!this.isOnline || this.isSyncing) return;
+    if (typeof window === 'undefined' || !this.isOnline || this.isSyncing || !offlineDB) return;
 
     this.isSyncing = true;
     this.notifyStatusChange();
@@ -105,6 +124,8 @@ export class SyncService {
   }
 
   private async performSync() {
+    if (!offlineDB) return;
+    
     // Get all pending sync operations
     const pendingItems = await offlineDB.getPendingSyncItems();
     
@@ -299,22 +320,19 @@ export class SyncService {
     }
   }
 
-  // Pull changes from server
+    // Pull changes from server
   public async pullFromServer(userId: string) {
-    if (!this.isOnline) return;
+    if (!this.isOnline || !offlineDB) return;
 
     try {
-      // Get server data
       const [serverNotes, serverCategories] = await Promise.all([
         this.fetchNotesFromServer(),
         this.fetchCategoriesFromServer()
       ]);
 
-      // Update local database with server data
       await this.mergeServerData(serverNotes, serverCategories, userId);
     } catch (error) {
       console.error('Failed to pull from server:', error);
-      throw error;
     }
   }
 
@@ -389,6 +407,8 @@ export class SyncService {
   }
 
   public async clearSyncErrors() {
+    if (!offlineDB) return;
+    
     // Remove failed sync items from queue
     await offlineDB.syncQueue
       .where('retryCount')
@@ -410,4 +430,5 @@ export class SyncService {
 }
 
 // Create and export singleton instance
-export const syncService = new SyncService();
+// Only create if we're in the browser
+export const syncService = typeof window !== 'undefined' ? new SyncService() : null;
