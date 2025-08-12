@@ -1,4 +1,4 @@
-const CACHE_VERSION = "3";
+const CACHE_VERSION = "4";
 const CACHE_NAME = `brain-dump-v${CACHE_VERSION}`;
 const RUNTIME_CACHE = `brain-dump-runtime-v${CACHE_VERSION}`;
 

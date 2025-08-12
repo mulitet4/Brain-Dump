@@ -48,11 +48,18 @@ export async function POST(req: Request) {
       },
       include: {
         category: true
+      },
+      orderBy: {
+        updatedAt: 'desc'
       }
     });
 
+    console.log(`AI Search: Found ${notes.length} notes for user ${user.id}, searching for: "${query}"`);
+
     // Use AI to search through the notes
     const results = await searchNotesWithAI(notes, query);
+
+    console.log(`AI Search: Returning ${results.length} results`);
 
     return NextResponse.json(results);
     

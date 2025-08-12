@@ -3,7 +3,7 @@
 // Force dynamic rendering - opt out of prerendering
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import {
   DndContext,
@@ -199,8 +199,12 @@ export default function OrganizePage() {
   const isLoading = notesLoading || categoriesLoading;
   const error = notesError || categoriesError;
 
+  // Use a ref to track initial data load
+  const initialLoadCompletedRef = useRef(false);
+  
   useEffect(() => {
-    if (session?.user) {
+    if (session?.user && !initialLoadCompletedRef.current) {
+      initialLoadCompletedRef.current = true;
       // Only fetch if stores need initial load
       if (notesNeedLoad()) fetchNotes();
       if (categoriesNeedLoad()) fetchCategories();
