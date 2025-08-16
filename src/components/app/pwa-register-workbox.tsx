@@ -4,6 +4,13 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { Workbox } from "workbox-window";
 
+// Add TypeScript type for workbox
+declare global {
+  interface Window {
+    workbox?: Workbox;
+  }
+}
+
 /**
  * PWA Service Worker Registration Component
  * Uses Workbox for service worker management
@@ -29,6 +36,9 @@ export default function PWARegister() {
           // Increase the scope to ensure all routes are controlled
           scope: "/"
         });
+        
+        // Store workbox instance globally so next-pwa can access it
+        window.workbox = wb;
 
         // Add event listeners before registration
         

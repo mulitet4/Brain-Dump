@@ -59,16 +59,33 @@ const pwaConfig = {
   disable: process.env.NODE_ENV === "development",
   register: false, // We're manually registering in the PWARegister component
   skipWaiting: true,
-  buildExcludes: [/middleware-manifest\.json$/, /sw\.js$/],
-  swSrc: "public/sw.js",
+  swSrc: "public/sw-src.js", // Source service worker file
+  sw: "sw.js", // Output service worker file name
+  // Exclude manifest files that cause issues with app router
   exclude: [
+    // add buildExcludes here
+    ({ asset, compilation }) => {
+      if (
+        asset.name.startsWith("server/") ||
+        asset.name.match(
+          /^((app-|^)build-manifest\.json|react-loadable-manifest\.json)$/
+        )
+      ) {
+        return true;
+      }
+      if (
+        process.env.NODE_ENV === "development" &&
+        !asset.name.startsWith("static/runtime/")
+      ) {
+        return true;
+      }
+      return false;
+    },
     "robots.txt",
     "manifest.json",
     /^fallback/,
     /\/_next\/image/,
-    // Exclude dev-specific paths
-    process.env.NODE_ENV === "development" ? /.*/ : null,
-  ].filter(Boolean),
+  ],
   dynamicStartUrl: false,
   scope: "/",
 };
