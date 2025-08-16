@@ -4,7 +4,7 @@
 export const dynamic = 'force-dynamic';
 
 import { useEffect, useState } from 'react';
-import { Home, PanelLeft, Settings, LogOut, FilePenLine, Files, FileSearch, RefreshCw } from 'lucide-react';
+
 // import Logo from '@/components/Logo';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +24,7 @@ import { useOfflineCategoriesStore } from '@/lib/stores/offline-categories-store
 import { toast } from 'sonner';
 import OfflineProvider from '@/components/app/offline-provider';
 import { SyncStatusBadge } from '@/components/app/sync-status-indicator';
+import { Home, Settings, RefreshCw, PenSquare } from 'lucide-react';
 
 interface NavLinkProps {
   href: string;
@@ -99,26 +100,20 @@ export default function AppLayout({
   };
 
   const navItems = [
-    { icon: Home, name: 'Home', url: '/app' },
-    { icon: FilePenLine, name: 'Write', url: '/write' },
-    { icon: Files, name: 'Organize', url: '/organize' },
-    { icon: FileSearch, name: 'Search', url: '/search' },
-    { icon: Settings, name: `Settings`, url: '/settings' }
+    { name: 'Home', url: '/app', icon: Home },
+    { name: 'Settings', url: '/settings', icon: Settings }
   ];
-  
-  const topNavItems = navItems.slice(0, 4);
-  const bottomNavItems = [navItems[4]];
   
   return (
     <OfflineProvider>
-      <div className="flex min-h-screen w-full flex-col bg-background">
+      <div className="flex min-h-screen w-full flex-col bg-background text-sm sm:text-base">
         {/* Fixed dot pattern background for entire app */}
         <div className="fixed inset-0 z-0 opacity-30 pointer-events-none">
           <DotPattern />
         </div>
 
-        {/* Desktop sidebar - Minimal icon-only */}
-        <aside className="fixed inset-y-0 left-0 hidden w-16 border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 sm:flex z-20">
+        {/* Sidebar - Hidden on mobile, visible on sm breakpoint and up */}
+        <aside className="fixed inset-y-0 left-0 w-16 border-r border-foreground/35 bg-background/80 backdrop-blur-sm py-4 hidden sm:flex z-20">
           <div className="flex h-full w-full flex-col justify-between items-center">
             <div className="space-y-4">
               <div className="flex items-center justify-center px-2 py-2">
@@ -126,9 +121,30 @@ export default function AppLayout({
                   <span className="text-sm font-bold text-primary">BD</span>
                 </div>
               </div>
+              
+              {/* Navigation items */}
+              <div className="flex flex-col gap-4 items-center mt-6">
+                <NavLink
+                  key="home"
+                  href="/app"
+                  className="flex items-center justify-center w-10 h-10 rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+                  title="Home"
+                >
+                  <Home className="h-5 w-5" />
+                </NavLink>
+                
+                <NavLink
+                  key="write"
+                  href="/write"
+                  className="flex items-center justify-center w-10 h-10 rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+                  title="Write New Note"
+                >
+                  <PenSquare className="h-5 w-5" />
+                </NavLink>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-2 items-center">
+            <div className="flex flex-col gap-4 items-center">
               <NavLink
                 key="settings"
                 href="/settings"
@@ -137,23 +153,23 @@ export default function AppLayout({
               >
                 <Settings className="h-5 w-5" />
               </NavLink>
+              
+              <Button
+                variant="ghost"
+                size="icon"
+                className="w-10 h-10 rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-accent-foreground"
+                onClick={handleRefreshData}
+                disabled={isRefreshing}
+                title="Refresh Data"
+              >
+                <RefreshCw className={`h-5 w-5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              </Button>
             </div>
           </div>
         </aside>
 
         <div className="flex flex-1 flex-col sm:pl-16">
           <main className="flex-1 pb-4 z-10 relative">{children}</main>
-
-          {/* Mobile settings button - top right */}
-          <div className="fixed top-4 right-4 z-50 sm:hidden">
-            <NavLink
-              href="/settings"
-              className="flex items-center justify-center w-10 h-10 rounded-lg bg-background/85 backdrop-blur-md border border-foreground/20 shadow-md"
-              title="Settings"
-            >
-              <Settings className="h-5 w-5" />
-            </NavLink>
-          </div>
         </div>
 
         <Toaster />

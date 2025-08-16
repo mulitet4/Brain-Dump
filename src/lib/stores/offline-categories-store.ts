@@ -43,9 +43,11 @@ export const useOfflineCategoriesStore = create<OfflineCategoriesState>()(
         if (!userId) return;
         
         // Set up sync status listener
-        const unsubscribe = syncService.onStatusChange((status) => {
-          set({ syncStatus: status });
-        });
+        if (typeof window !== 'undefined' && syncService) {
+          const unsubscribe = syncService.onStatusChange((status) => {
+            set({ syncStatus: status });
+          });
+        }
 
         // Initial data fetch
         await get().fetchCategories(false);
@@ -208,6 +210,7 @@ export const useOfflineCategoriesStore = create<OfflineCategoriesState>()(
       },
       
       triggerSync: async () => {
+        if (typeof window === 'undefined' || !syncService) return;
         await syncService.triggerSync();
       },
       

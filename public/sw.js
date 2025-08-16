@@ -1,183 +1,216 @@
-const CACHE_VERSION = "5";
-const CACHE_NAME = `brain-dump-v${CACHE_VERSION}`;
-const RUNTIME_CACHE = `brain-dump-runtime-v${CACHE_VERSION}`;
+importScripts(
+  "https://storage.googleapis.com/workbox-cdn/releases/7.0.0/workbox-sw.js"
+);
 
-const urlsToCache = [
-  "/",
-  "/app",
-  "/write",
-  "/organize",
-  "/search",
-  "/settings",
-  "/offline",
-  "/manifest.json",
-  "/favicon.ico",
-  // Icons (all sizes from manifest)
-  "/icons/icon-72x72.png",
-  "/icons/icon-96x96.png",
-  "/icons/icon-128x128.png",
-  "/icons/icon-144x144.png",
-  "/icons/icon-152x152.png",
-  "/icons/icon-192x192.png",
-  "/icons/icon-384x384.png",
-  "/icons/icon-512x512.png",
-  // Add any other static assets needed for the app shell here
-];
-
-// Install event
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => {
-        console.log("Opened cache");
-        return cache.addAll(urlsToCache);
-      })
-      .then(() => self.skipWaiting())
+// Immediately exit if running on localhost
+if (
+  self.location.hostname === "localhost" ||
+  self.location.hostname === "127.0.0.1"
+) {
+  console.log(
+    "Service Worker disabled on localhost to avoid conflicts with hot reloading"
   );
+  self.skipWaiting();
+  self.clients.claim();
+} else if (workbox) {
+  // Configuration
+  workbox.core.setCacheNameDetails({
+    prefix: "brain-dump",
+    suffix: "v1",
+  });
+
+  // Skip waiting and activate immediately
+  self.skipWaiting();
+  workbox.core.clientsClaim();
+
+  // Cache static assets
+  workbox.routing.registerRoute(
+    ({ url }) => url.pathname.startsWith("/_next/static"),
+    new workbox.strategies.CacheFirst({
+      cacheName: "static-assets",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 200,
+          maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+        }),
+      ],
+    })
+  );
+
+  // Cache images - especially icons
+  workbox.routing.registerRoute(
+    ({ request, url }) =>
+      request.destination === "image" || url.pathname.includes("/icons/"),
+    new workbox.strategies.CacheFirst({
+      cacheName: "image-assets",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 100,
+          maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+        }),
+      ],
+    })
+  );
+
+  // Cache fonts
+  workbox.routing.registerRoute(
+    ({ url }) => url.pathname.match(/\.(woff|woff2|ttf|otf|eot)$/),
+    new workbox.strategies.CacheFirst({
+      cacheName: "font-assets",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 20,
+          maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
+        }),
+      ],
+    })
+  );
+
+  // Cache app routes specifically
+  workbox.routing.registerRoute(
+    ({ url }) =>
+      url.pathname.startsWith("/app") ||
+      url.pathname.startsWith("/write") ||
+      url.pathname.startsWith("/organize"),
+    new workbox.strategies.NetworkFirst({
+      cacheName: "app-pages",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 50,
+          maxAgeSeconds: 24 * 60 * 60, // 1 day
+        }),
+      ],
+    })
+  );
+
+  // Handle navigation requests to make sure offline works properly for app routes
+  workbox.routing.registerRoute(
+    ({ request }) =>
+      request.mode === "navigate" &&
+      (request.url.includes("/app") ||
+        request.url.includes("/write") ||
+        request.url.includes("/organize")),
+    new workbox.strategies.NetworkFirst({
+      cacheName: "app-navigations",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 50,
+          maxAgeSeconds: 24 * 60 * 60, // 1 day
+        }),
+      ],
+    })
+  );
+
+  // Add a catch handler for failed requests
+  workbox.routing.setCatchHandler(({ event }) => {
+    // For navigation requests, try to serve the app shell
+    if (event.request.mode === "navigate") {
+      return caches.match("/app");
+    }
+
+    return Response.error();
+  });
+
+  // Network first for API routes
+  workbox.routing.registerRoute(
+    ({ url }) => url.pathname.startsWith("/api/"),
+    new workbox.strategies.NetworkFirst({
+      cacheName: "api-responses",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 50,
+          maxAgeSeconds: 10 * 60, // 10 minutes
+        }),
+      ],
+    })
+  );
+
+  // Network first for other navigation requests
+  workbox.routing.registerRoute(
+    ({ request }) => request.mode === "navigate",
+    new workbox.strategies.NetworkFirst({
+      cacheName: "pages-cache",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 50,
+          maxAgeSeconds: 24 * 60 * 60, // 1 day
+        }),
+      ],
+    })
+  );
+
+  // Cache manifest and icons
+  workbox.routing.registerRoute(
+    ({ url }) =>
+      url.pathname === "/manifest.json" || url.pathname.includes("/icons/"),
+    new workbox.strategies.StaleWhileRevalidate({
+      cacheName: "manifest-icons",
+    })
+  );
+}
+
+// Listen for messages from the client
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
-// Activate event
+// Skip waiting and activate immediately when new service worker is installed
+self.addEventListener("install", (event) => {
+  // Don't pre-cache on localhost
+  if (
+    self.location.hostname === "localhost" ||
+    self.location.hostname === "127.0.0.1"
+  ) {
+    self.skipWaiting();
+    return;
+  }
+
+  // Pre-cache critical assets - not the HTML routes, as Next.js handles those
+  event.waitUntil(
+    caches.open("brain-dump-precache-v1").then((cache) => {
+      return cache.addAll([
+        "/icons/icon-72x72.png",
+        "/icons/icon-96x96.png",
+        "/icons/icon-128x128.png",
+        "/icons/icon-144x144.png",
+        "/icons/icon-152x152.png",
+        "/icons/icon-192x192.png",
+        "/icons/icon-384x384.png",
+        "/icons/icon-512x512.png",
+        "/manifest.json",
+      ]);
+    })
+  );
+  self.skipWaiting();
+});
+
+// Claim clients when the service worker activates
 self.addEventListener("activate", (event) => {
+  // Skip cache cleanup on localhost
+  if (
+    self.location.hostname === "localhost" ||
+    self.location.hostname === "127.0.0.1"
+  ) {
+    return clients.claim();
+  }
+
+  // Clean up any old caches
   event.waitUntil(
     caches
       .keys()
-      .then((cacheNames) => {
+      .then((keys) => {
         return Promise.all(
-          cacheNames.map((cacheName) => {
-            if (
-              (cacheName.startsWith("brain-dump-") &&
-                cacheName !== CACHE_NAME) ||
-              (cacheName.startsWith("brain-dump-runtime-") &&
-                cacheName !== RUNTIME_CACHE)
-            ) {
-              console.log("Deleting old cache:", cacheName);
-              return caches.delete(cacheName);
-            }
-          })
+          keys
+            .filter(
+              (key) => key.startsWith("brain-dump-") && !key.includes("-v1")
+            )
+            .map((key) => caches.delete(key))
         );
       })
-      .then(() => self.clients.claim())
+      .then(() => {
+        return clients.claim();
+      })
   );
-});
-
-// Background Sync event
-self.addEventListener("sync", (event) => {
-  if (event.tag === "background-sync") {
-    event.waitUntil(doBackgroundSync());
-  }
-});
-
-async function doBackgroundSync() {
-  try {
-    // Notify the main app that background sync is happening
-    const clients = await self.clients.matchAll();
-    clients.forEach((client) => {
-      client.postMessage({
-        type: "BACKGROUND_SYNC",
-        timestamp: new Date().toISOString(),
-      });
-    });
-
-    console.log("Background sync completed");
-  } catch (error) {
-    console.error("Background sync failed:", error);
-  }
-}
-
-// Fetch event with network-first strategy for API calls
-self.addEventListener("fetch", (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-
-  // Handle API requests with network-first strategy
-  if (url.pathname.startsWith("/api/")) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          // Cache successful API responses
-          if (response.status === 200) {
-            const responseClone = response.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => {
-              cache.put(request, responseClone);
-            });
-          }
-          return response;
-        })
-        .catch(() => {
-          // Fallback to cache for API requests
-          return caches.match(request).then((cachedResponse) => {
-            if (cachedResponse) {
-              return cachedResponse;
-            }
-            // If no cached response, return a custom offline response for API calls
-            return new Response(
-              JSON.stringify({
-                error: "Offline",
-                message: "This request requires an internet connection",
-              }),
-              {
-                status: 503,
-                statusText: "Service Unavailable",
-                headers: { "Content-Type": "application/json" },
-              }
-            );
-          });
-        })
-    );
-    return;
-  }
-
-  // Handle navigation requests
-  if (request.mode === "navigate") {
-    event.respondWith(
-      caches
-        .match(request)
-        .then((response) => {
-          return response || fetch(request);
-        })
-        .catch(() => {
-          return caches.match("/offline");
-        })
-    );
-    return;
-  }
-
-  // Handle other requests with cache-first strategy
-  event.respondWith(
-    caches.match(request).then((response) => {
-      if (response) {
-        return response;
-      }
-      return fetch(request).then((response) => {
-        // Don't cache non-successful responses
-        if (!response || response.status !== 200 || response.type !== "basic") {
-          return response;
-        }
-
-        const responseToCache = response.clone();
-        caches.open(RUNTIME_CACHE).then((cache) => {
-          cache.put(request, responseToCache);
-        });
-
-        return response;
-      });
-    })
-  );
-});
-
-// Handle periodic background sync registration
-self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "REGISTER_BACKGROUND_SYNC") {
-    event.waitUntil(
-      self.registration.sync
-        .register("background-sync")
-        .then(() => {
-          console.log("Background sync registered");
-        })
-        .catch((error) => {
-          console.error("Background sync registration failed:", error);
-        })
-    );
-  }
 });

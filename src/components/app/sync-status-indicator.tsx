@@ -32,6 +32,8 @@ export default function SyncStatusIndicator({
   const triggerCategoriesSync = useOfflineCategoriesStore(state => state.triggerSync);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !syncService) return;
+    
     const unsubscribe = syncService.onStatusChange(setSyncStatus);
     return unsubscribe;
   }, []);
@@ -54,6 +56,8 @@ export default function SyncStatusIndicator({
   };
 
   const handleClearErrors = async () => {
+    if (typeof window === 'undefined' || !syncService) return;
+    
     try {
       await syncService.clearSyncErrors();
       toast.success('Sync errors cleared');
@@ -169,6 +173,8 @@ export function SyncStatusDetails({ className = '' }: { className?: string }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !syncService) return;
+    
     const unsubscribe = syncService.onStatusChange(setSyncStatus);
     return unsubscribe;
   }, []);

@@ -13,6 +13,22 @@
   "lang": "en",
   "dir": "ltr",
   "prefer_related_applications": false,
+  "shortcuts": [
+    {
+      "name": "New Note",
+      "short_name": "Write",
+      "description": "Create a new note",
+      "url": "/write",
+      "icons": [{ "src": "/icons/icon-96x96.png", "sizes": "96x96" }]
+    },
+    {
+      "name": "Organize Notes",
+      "short_name": "Organize",
+      "description": "Organize your notes",
+      "url": "/organize",
+      "icons": [{ "src": "/icons/icon-96x96.png", "sizes": "96x96" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icons/icon-72x72.png",

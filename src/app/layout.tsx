@@ -2,16 +2,34 @@ import { NextAuthProvider } from "@/components/providers/NextAuthProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { poppins, geistMono } from "@/lib/utils";
 import { Analytics } from "@vercel/analytics/react";
-import PWARegister from "@/components/app/pwa-register";
-import { PWARedirectHandler } from "@/components/app/pwa-redirect-handler";
+import PWARegister from "@/components/app/pwa-register-workbox";
 
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
   title: "Brain Dump",
   description: "Your personal knowledge management system",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Brain Dump",
+  },
+  applicationName: "Brain Dump",
+  formatDetection: {
+    telephone: false,
+  },
+  themeColor: "#000000",
 };
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: "cover",
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -26,13 +44,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="application-name" content="Brain Dump" />
         <link rel="icon" type="image/png" href="/icons/icon-192x192.png" />
         <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
+        {/* Apple splash screens */}
+        <link rel="apple-touch-startup-image" href="/icons/icon-512x512.png" />
       </head>
       <body className="flex flex-col min-h-screen font-sans antialiased bg-background dark">
         <NextAuthProvider>
-          <PWARedirectHandler>
             {children}
             <Toaster position="bottom-right" />
-          </PWARedirectHandler>
         </NextAuthProvider>
         <PWARegister />
         <Analytics />

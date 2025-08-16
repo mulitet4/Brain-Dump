@@ -20,51 +20,60 @@ export default function OfflineProvider({ children }: OfflineProviderProps) {
     const initializeOfflineSupport = async () => {
       if (status === 'loading') return;
       
-      if (session?.user?.id) {
-        try {
-          // Initialize offline database
-          await offlineDB.open();
-          
-          // Initialize stores
+      try {
+        // Always initialize the database, even without a user
+        await offlineDB.open();
+        
+        // Only initialize stores if we have a user ID
+        if (session?.user?.id) {
           await Promise.all([
             initializeNotesStore(session.user.id),
             initializeCategoriesStore(session.user.id)
           ]);
-          
-          console.log('Offline support initialized');
-        } catch (error) {
-          console.error('Failed to initialize offline support:', error);
         }
+      } catch (error) {
+        console.error('Failed to initialize offline support:', error);
       }
     };
 
     initializeOfflineSupport();
   }, [session?.user?.id, status, initializeNotesStore, initializeCategoriesStore]);
 
-  // Set up service worker message listener for background sync
+  // Handle sync events - integrate with Workbox
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'BACKGROUND_SYNC') {
-          console.log('Background sync triggered by service worker');
-          syncService.triggerSync();
-        }
-      });
-    }
-  }, []);
-
-  // Handle app visibility changes to trigger sync
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        // App became visible and we're online - trigger sync
+    // Function to trigger sync when appropriate
+    const triggerSync = () => {
+      if (navigator.onLine && session?.user?.id) {
         syncService.triggerSync();
       }
     };
-
+    
+    // Setup listeners for network status and visibility changes
+    window.addEventListener('online', triggerSync);
+    
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    };
+    
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, []);
+    
+    // Standard service worker message listener
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'BACKGROUND_SYNC') {
+          triggerSync();
+        }
+      });
+    }
+    
+    // Clean up event listeners
+    return () => {
+      window.removeEventListener('online', triggerSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [session?.user?.id]);
 
   return <>{children}</>;
 }

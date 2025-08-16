@@ -55,7 +55,7 @@ export class SyncService {
   private startPeriodicSync() {
     // Sync every 30 seconds when online
     this.syncInterval = setInterval(() => {
-      if (this.isOnline && !this.isSyncing) {
+      if (this.isOnline) {
         this.triggerSync();
       }
     }, 30000);
@@ -256,17 +256,29 @@ export class SyncService {
   }
 
   private async updateNoteOnServer(noteId: string, updates: any) {
-    const response = await fetch(`/api/notes/${noteId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates)
-    });
+    try {
+      // First try to update the note
+      const response = await fetch(`/api/notes/${noteId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      });
 
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
+      // If the note doesn't exist on the server (404 or 500), create it instead
+      if (!response.ok && (response.status === 404 || response.status === 500)) {
+        console.log(`Note ${noteId} not found on server, creating it instead`);
+        return this.createNoteOnServer(updates);
+      }
+
+      if (!response.ok) {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error(`Error updating note ${noteId} on server:`, error);
+      throw error;
     }
-
-    return await response.json();
   }
 
   private async deleteNoteOnServer(noteId: string) {
@@ -431,4 +443,35 @@ export class SyncService {
 
 // Create and export singleton instance
 // Only create if we're in the browser
-export const syncService = typeof window !== 'undefined' ? new SyncService() : null;
+const syncServiceInstance = typeof window !== 'undefined' ? new SyncService() : null;
+
+// Create safe wrapper functions for the sync service
+export const syncService = {
+  onStatusChange: (listener: (status: SyncStatus) => void) => {
+    if (typeof window === 'undefined' || !syncServiceInstance) {
+      // Return a no-op unsubscribe function
+      return () => {};
+    }
+    return syncServiceInstance.onStatusChange(listener);
+  },
+  
+  triggerSync: async () => {
+    if (typeof window === 'undefined' || !syncServiceInstance) return;
+    return syncServiceInstance.triggerSync();
+  },
+  
+  pullFromServer: async (userId: string) => {
+    if (typeof window === 'undefined' || !syncServiceInstance) return;
+    return syncServiceInstance.pullFromServer(userId);
+  },
+  
+  clearSyncErrors: async () => {
+    if (typeof window === 'undefined' || !syncServiceInstance) return;
+    return syncServiceInstance.clearSyncErrors();
+  },
+  
+  destroy: () => {
+    if (typeof window === 'undefined' || !syncServiceInstance) return;
+    syncServiceInstance.destroy();
+  }
+};

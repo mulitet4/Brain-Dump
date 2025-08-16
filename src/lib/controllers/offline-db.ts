@@ -173,8 +173,18 @@ export class OfflineDatabase extends Dexie {
     const note = await this.notes.get(id);
     if (!note) throw new Error('Note not found');
 
+    // Apply the updates to the local note
     await this.notes.update(id, updates);
-    await this.addToSyncQueue('update', 'note', id, updates);
+    
+    // Add to sync queue with full note data to ensure proper sync
+    // This will help handle cases where the note might not exist on the server yet
+    const updatedNote = await this.notes.get(id);
+    if (updatedNote) {
+      await this.addToSyncQueue('update', 'note', id, {
+        ...updatedNote,
+        ...updates,
+      });
+    }
     
     return await this.notes.get(id);
   }

@@ -50,5 +50,16 @@ You are **GitHub Copilot**, an AI coding assistant. Follow these rules strictly:
    - Favor **small**, **composition-driven** components; avoid large monolithic files.
 
 7. **Data Flow & Hooks**
+
    - Use **React hooks** for state and data fetching (e.g. `useSWR`, `react-query`, or custom hooks in `src/hooks/`).
    - Keep UI and data logic separated: UI stays in `components/`, data logic in `controllers/` or `hooks/`.
+
+8. **Reduce comments in code**
+
+   - Aim for self-explanatory code and minimal comments.
+   - Use comments only when necessary for clarification.
+   - DO NOT WRITE MARKDOWN DOCUMENTS WHEN IMPLEMENTING FEATURES
+
+9. **External Libraries & Tools**
+   - Leverage existing libraries and tools to avoid reinventing the wheel.
+   - Ensure all dependencies are properly documented and versioned.

@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,9 +14,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getInitials } from "@/lib/utils";
 import { SyncStatusDetails } from "@/components/app/sync-status-indicator";
+import { ArrowLeft } from "lucide-react";
 
 export default function SettingsPage() {
   const { data: session, update } = useSession();
+  const router = useRouter();
   const [name, setName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -77,6 +80,19 @@ export default function SettingsPage() {
   }
   return (
     <div className="space-y-6">
+      {/* Back button */}
+      <div className="mb-4">
+        <Button 
+          variant="ghost" 
+          size="sm" 
+          onClick={() => router.push('/app')}
+          className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Back to App</span>
+        </Button>
+      </div>
+      
       {/* Profile Section */}
       <Card className="w-fit border border-border bg-background bottom-shadow">
         <CardContent className="space-y-6 pt-4">

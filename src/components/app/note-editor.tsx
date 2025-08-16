@@ -53,6 +53,7 @@ export default function NoteEditor({
         placeholder: 'Start writing something, no pressure.',
       }),
     ],
+    immediatelyRender: false,
     content: initialContent,
     autofocus: autoFocus ? 'end' : false,
     editorProps: {
@@ -65,6 +66,7 @@ export default function NoteEditor({
   // Update content if initialContent changes
   useEffect(() => {
     if (editor && initialContent) {
+      // The editor can handle HTML content directly
       editor.commands.setContent(initialContent)
     }
   }, [initialContent, editor])
@@ -87,10 +89,13 @@ export default function NoteEditor({
   const handleSave = async () => {
     if (!editor || isSaving) return;
     
-    const content = editor.getText();
-    // Use a timestamp for the backend title field (not displayed in UI)
-    const timestamp = new Date().toLocaleString();
-    await onSave(timestamp, content, noteId);
+    // Get HTML content from editor
+    const htmlContent = editor.getHTML();
+    
+    // If this is an existing note (has noteId), we should preserve the existing title
+    // Otherwise, use a timestamp for new notes
+    const title = noteId ? 'preserve-title' : new Date().toLocaleString();
+    await onSave(title, htmlContent, noteId);
   };
 
   return (

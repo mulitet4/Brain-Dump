@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { Category, Note } from '@prisma/client';
 import { offlineDB, OfflineNote, OfflineCategory } from '@/lib/controllers/offline-db';
 import { syncService, SyncStatus } from '@/lib/controllers/sync-service';
+import { normalizeNoteContent } from '@/lib/controllers/notes';
 
 interface OfflineNoteWithCategory extends OfflineNote {
   category?: OfflineCategory;
@@ -46,9 +47,11 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         if (!userId) return;
         
         // Set up sync status listener
-        const unsubscribe = syncService.onStatusChange((status) => {
-          set({ syncStatus: status });
-        });
+        if (typeof window !== 'undefined' && syncService) {
+          const unsubscribe = syncService.onStatusChange((status) => {
+            set({ syncStatus: status });
+          });
+        }
 
         // Initial data fetch
         await get().fetchNotes(false);
@@ -60,16 +63,49 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         set({ isLoading: true, error: null });
         
         try {
-          // For the offline store, we'll focus on offline-first approach
-          // The actual API syncing should be handled by sync service or direct API calls
-          console.log('fetchNotes called - this is now primarily for offline data');
+          // Get user ID
+          const userId = typeof window !== 'undefined' 
+            ? sessionStorage.getItem('userId') || localStorage.getItem('userId') 
+            : null;
           
-          // For now, just return empty array since AI search works via direct API
+          if (!userId) {
+            throw new Error('User ID is required');
+          }
+          
+          // Get notes from offline DB (offline-first approach)
+          const offlineNotes = await offlineDB.getNotes(userId);
+          
+          // Add categories to notes
+          const notesWithCategories = await Promise.all(
+            offlineNotes.map(async (note) => {
+              let category;
+              
+              if (note.categoryId) {
+                category = await offlineDB.getCategory(note.categoryId);
+              }
+              
+              return {
+                ...note,
+                category
+              };
+            })
+          );
+          
           set({ 
-            notes: [], 
+            notes: notesWithCategories, 
             isLoading: false, 
             lastFetched: Date.now()
           });
+          
+          // Try to sync with server if online (background operation)
+          if (navigator.onLine && force) {
+            try {
+              await syncService.triggerSync();
+            } catch (syncError) {
+              console.warn('Background sync failed:', syncError);
+              // Don't throw error for sync failures - offline data is still available
+            }
+          }
           
         } catch (error) {
           console.error('Error fetching notes:', error);
@@ -81,15 +117,50 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       },
 
       addNote: async (title: string, content: string, categoryId?: string) => {
-        // This function is kept for backward compatibility
-        // In practice, note creation should be handled via direct API calls
-        console.warn('addNote called on offline store - consider using direct API calls');
-        return null;
+        try {
+          // Get the current user ID from the session
+          const userId = typeof window !== 'undefined' 
+            ? sessionStorage.getItem('userId') || localStorage.getItem('userId') 
+            : null;
+            
+          if (!userId) {
+            throw new Error('User ID is required');
+          }
+            
+          // Normalize content to TipTap JSON format
+          const normalizedContent = normalizeNoteContent(content);
+          
+          // Create note in offline database with the user ID
+          const noteId = crypto.randomUUID ? crypto.randomUUID() : `temp-${Date.now()}`;
+          const newNote = await offlineDB.createNote(title, normalizedContent, categoryId, userId);
+          
+          if (newNote) {
+            // Update store state
+            set(state => ({
+              notes: [newNote, ...state.notes]
+            }));
+            
+            // Trigger background sync
+            syncService.triggerSync();
+          }
+          
+          return newNote;
+        } catch (error) {
+          console.error("Error adding note:", error);
+          set({ error: "Failed to add note" });
+          return null;
+        }
       },
 
       updateNote: async (noteId: string, title: string, content: string) => {
         try {
-          const updatedNote = await offlineDB.updateNote(noteId, { title, content });
+          // Normalize content to TipTap JSON format
+          const normalizedContent = normalizeNoteContent(content);
+          
+          const updatedNote = await offlineDB.updateNote(noteId, { 
+            title, 
+            content: normalizedContent 
+          });
           
           if (updatedNote) {
             // Update in store
@@ -233,6 +304,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       },
       
       triggerSync: async () => {
+        if (typeof window === 'undefined' || !syncService) return;
         await syncService.triggerSync();
       },
       

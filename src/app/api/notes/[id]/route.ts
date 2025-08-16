@@ -38,7 +38,7 @@ export async function PUT(
 
   try {
     const { title, content } = await req.json();
-    const note = await updateNoteContent(params.id, session.user.id, title, content);
+    const note = await updateNoteContent(params.id, title, content, session.user.id);
     
     return NextResponse.json(note);
   } catch (error) {
