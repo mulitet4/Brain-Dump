@@ -8,7 +8,6 @@
   },
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/update-sw-version.js",
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
