@@ -1,7 +1,7 @@
-import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
-import { google } from '@ai-sdk/google';
-import prisma from './prisma';
+import { generateText } from "ai";
+import { openai } from "@ai-sdk/openai";
+import { google } from "@ai-sdk/google";
+import prisma from "./prisma";
 
 /**
  * Retrieve uncategorized notes for a user
@@ -10,13 +10,13 @@ export async function getUncategorizedNotes(userId: string) {
   return prisma.note.findMany({
     where: {
       userId: userId,
-      categoryId: null
+      categoryId: null,
     },
     select: {
       id: true,
       title: true,
-      content: true
-    }
+      content: true,
+    },
   });
 }
 
@@ -28,31 +28,33 @@ export async function organizeNotesWithAI(userId: string) {
   try {
     // Get all uncategorized notes for the user
     const uncategorizedNotes = await getUncategorizedNotes(userId);
-    
+
     if (uncategorizedNotes.length === 0) {
-      return { success: true, message: 'No uncategorized notes found' };
+      return { success: true, message: "No uncategorized notes found" };
     }
-    
+
     // First get existing categories for this user
     const existingCategories = await prisma.category.findMany({
       where: {
-        userId: userId
+        userId: userId,
       },
       select: {
-        id: true, 
+        id: true,
         name: true,
-      }
+      },
     });
 
     // Create a default "Uncategorized" category if it doesn't exist
-    let uncategorizedCategory = existingCategories.find(c => c.name === "Uncategorized");
-    
+    let uncategorizedCategory = existingCategories.find(
+      (c) => c.name === "Uncategorized"
+    );
+
     if (!uncategorizedCategory) {
       uncategorizedCategory = await prisma.category.create({
         data: {
           name: "Uncategorized",
-          userId: userId
-        }
+          userId: userId,
+        },
       });
     }
 
@@ -61,24 +63,24 @@ export async function organizeNotesWithAI(userId: string) {
       try {
         // Use AI to suggest a category for the note
         const prompt = generateCategoryPrompt(note, existingCategories);
-        
+
         // Use Vercel AI SDK to categorize the note
         const { text: result } = await generateText({
-          model: openai('gpt-3.5-turbo'),
+          model: openai("gpt-3.5-turbo"),
           messages: [
             {
               role: "system",
-              content: "You are an assistant that helps categorize notes."
+              content: "You are an assistant that helps categorize notes.",
             },
             {
               role: "user",
-              content: prompt
-            }
+              content: prompt,
+            },
           ],
           temperature: 0.3,
-          maxTokens: 150
+          maxTokens: 150,
         });
-        
+
         if (!result) continue;
 
         // Parse AI response
@@ -88,47 +90,47 @@ export async function organizeNotesWithAI(userId: string) {
         try {
           const parsed = JSON.parse(result);
           categoryName = parsed.categoryName;
-          
+
           // Check if category exists or create new one
-          let targetCategory = existingCategories.find(c => c.name.toLowerCase() === categoryName.toLowerCase());
-          
+          let targetCategory = existingCategories.find(
+            (c) => c.name.toLowerCase() === categoryName.toLowerCase()
+          );
+
           if (!targetCategory) {
             targetCategory = await prisma.category.create({
               data: {
                 name: categoryName,
-                userId: userId
-              }
+                userId: userId,
+              },
             });
             // Add new category to our existing list
             existingCategories.push(targetCategory);
           }
-          
+
           categoryId = targetCategory.id;
         } catch (error) {
           console.error("Failed to parse AI response:", error);
         }
-        
+
         // Update the note with the category
         await prisma.note.update({
           where: {
-            id: note.id
+            id: note.id,
           },
           data: {
-            categoryId: categoryId
-          }
+            categoryId: categoryId,
+          },
         });
-        
       } catch (noteError) {
         console.error(`Failed to process note ${note.id}:`, noteError);
         // Continue with other notes if one fails
       }
     }
-    
-    return { 
-      success: true, 
-      message: `Successfully processed ${uncategorizedNotes.length} notes` 
+
+    return {
+      success: true,
+      message: `Successfully processed ${uncategorizedNotes.length} notes`,
     };
-    
   } catch (error) {
     console.error("AI organization error:", error);
     throw error;
@@ -139,15 +141,19 @@ export async function organizeNotesWithAI(userId: string) {
  * Generates a prompt for the AI to categorize a note
  */
 function generateCategoryPrompt(note: any, categories: any[]) {
-  const categoryNames = categories.map(c => c.name).join(", ");
-  
+  const categoryNames = categories.map((c) => c.name).join(", ");
+
   return `
 Please categorize the following note:
 
 Title: ${note.title}
 Content: ${note.content}
 
-${categories.length > 0 ? `Existing categories: ${categoryNames}` : 'No existing categories.'}
+${
+  categories.length > 0
+    ? `Existing categories: ${categoryNames}`
+    : "No existing categories."
+}
 
 Provide a category for this note. You can choose from the existing categories or suggest a new one if none fit.
 If suggesting a new category, keep it concise (1-3 words) and general enough to be used for multiple notes.
@@ -158,6 +164,85 @@ Respond in JSON format only:
   "categoryDescription": "Brief description of this category"
 }
 `;
+}
+
+/**
+ * Generates AI tags for a note
+ * @param content Note content to analyze
+ * @returns Array of tags (up to 10)
+ */
+export async function generateNoteTags(content: string): Promise<string[]> {
+  try {
+    if (!content.trim()) {
+      return [];
+    }
+
+    const prompt = `
+Analyze the following note content and generate relevant tags. 
+Generate a mix of specific and broad tags that would help with search and organization.
+Return 5-10 tags maximum, focusing on the most relevant and useful ones.
+
+Note content:
+"${content}"
+
+Rules:
+- Use lowercase, single words or short phrases (2-3 words max)
+- Include both specific and broad categories
+- Make tags searchable and meaningful
+- Avoid generic words like "note", "text", "content"
+- Focus on topics, themes, and actionable concepts
+
+Return as a JSON array of strings only:
+["tag1", "tag2", "tag3"]
+`;
+
+    const { text: result } = await generateText({
+      model: google("gemini-2.0-flash"),
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are a helpful assistant that generates relevant tags for notes to improve organization and searchability.",
+        },
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+      temperature: 0.3,
+      maxTokens: 200,
+    });
+
+    if (!result) return [];
+
+    // Parse the AI response
+    try {
+      let cleanedResult = result.trim();
+
+      // Remove any markdown code block markers
+      cleanedResult = cleanedResult
+        .replace(/^```(?:json)?/i, "")
+        .replace(/```$/, "")
+        .trim();
+
+      const tags = JSON.parse(cleanedResult);
+
+      if (Array.isArray(tags)) {
+        // Filter and clean tags
+        return tags
+          .map((tag) => String(tag).toLowerCase().trim())
+          .filter((tag) => tag.length > 0 && tag.length <= 20)
+          .slice(0, 10); // Limit to 10 tags
+      }
+    } catch (parseError) {
+      console.error("Failed to parse AI tag response:", parseError, result);
+    }
+
+    return [];
+  } catch (error) {
+    console.error("AI tag generation error:", error);
+    return [];
+  }
 }
 
 /**
@@ -173,10 +258,10 @@ export async function searchNotesWithAI(notes: any[], query: string) {
     }
 
     // Prepare notes data for the prompt
-    const notesData = notes.map(note => ({
+    const notesData = notes.map((note) => ({
       id: note.id,
       content: note.content,
-      category: note.category?.name || 'Uncategorized'
+      category: note.category?.name || "Uncategorized",
     }));
 
     // Create a prompt for the AI
@@ -194,19 +279,20 @@ Example: ["note-id-1", "note-id-3"]
 
     // Use Vercel AI SDK to search the notes
     const { text: result } = await generateText({
-      model: google('gemini-2.0-flash'),
+      model: google("gemini-2.0-flash"),
       messages: [
         {
           role: "system",
-          content: "You are a search assistant that finds relevant notes based on user queries."
+          content:
+            "You are a search assistant that finds relevant notes based on user queries.",
         },
         {
           role: "user",
-          content: prompt
-        }
+          content: prompt,
+        },
       ],
       temperature: 0.1,
-      maxTokens: 500
+      maxTokens: 500,
     });
 
     if (!result) return [];
@@ -217,7 +303,10 @@ Example: ["note-id-1", "note-id-3"]
       let cleanedResult = result.trim();
 
       // Remove any leading/trailing markdown code block markers (e.g. ```json, ```
-      cleanedResult = cleanedResult.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+      cleanedResult = cleanedResult
+        .replace(/^```(?:json)?/i, "")
+        .replace(/```$/, "")
+        .trim();
 
       // Try to parse as JSON array
       let parsed: unknown = cleanedResult;
@@ -242,8 +331,7 @@ Example: ["note-id-1", "note-id-3"]
     }
 
     // Return the filtered notes
-    return notes.filter(note => relevantNoteIds.includes(note.id));
-    
+    return notes.filter((note) => relevantNoteIds.includes(note.id));
   } catch (error) {
     console.error("AI search error:", error);
     // If AI search fails, return empty array

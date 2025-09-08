@@ -2420,6 +2420,13 @@
   dependencies:
     tippy.js "^6.3.7"
 
+"@tiptap/extension-bubble-menu@^3.3.0":
+  version "3.3.0"
+  resolved "https://registry.yarnpkg.com/@tiptap/extension-bubble-menu/-/extension-bubble-menu-3.3.0.tgz#a34ef69726cd2f756144dbd54233be9d871c9d5d"
+  integrity sha512-339PWX//JanNK+gNIccV0K+XYRcWUIftfGPZDVPrP0xnAYdDBVyEaRh7CXh56uijPrr7UfL69f+GYvEYnpn2bQ==
+  dependencies:
+    "@floating-ui/dom" "^1.0.0"
+
 "@tiptap/extension-bullet-list@^2.24.2":
   version "2.24.2"
   resolved "https://registry.npmjs.org/@tiptap/extension-bullet-list/-/extension-bullet-list-2.24.2.tgz"
@@ -2487,6 +2494,11 @@
   resolved "https://registry.npmjs.org/@tiptap/extension-list-item/-/extension-list-item-2.24.2.tgz"
   integrity sha512-W1goyAjBdvzITy6W+fCv6kWiXMTxF8+D+FG/9VVZOzGX0o1kIFH2szkadS73L88RgUm3RLPkMP4ZhsqTQbGI5g==
 
+"@tiptap/extension-list@^3.3.0":
+  version "3.3.0"
+  resolved "https://registry.yarnpkg.com/@tiptap/extension-list/-/extension-list-3.3.0.tgz#53ef6adcca9511ce25c0ea6a32b87c1fb2d4f858"
+  integrity sha512-nxmmkmGm2Zz+ar3+vke7/UVsea64z6tNdhC0c0aucII0JzZF1ZhTCBTYhINdkXxFrGegqatAI1fcO1T1LXRVAw==
+
 "@tiptap/extension-ordered-list@^2.24.2":
   version "2.24.2"
   resolved "https://registry.npmjs.org/@tiptap/extension-ordered-list/-/extension-ordered-list-2.24.2.tgz"
@@ -2507,15 +2519,15 @@
   resolved "https://registry.npmjs.org/@tiptap/extension-strike/-/extension-strike-2.24.2.tgz"
   integrity sha512-7JJ+IOTOoXlAqXDiUY9A+oRx01vRClvKuQzIDQoDtvd4Ut9rkZ+9L+Iv7AE/HzGkOOAVvfvLzYcyHiHDOpArDA==
 
-"@tiptap/extension-task-item@2.24.2":
-  version "2.24.2"
-  resolved "https://registry.npmjs.org/@tiptap/extension-task-item/-/extension-task-item-2.24.2.tgz"
-  integrity sha512-8xKmSWKhmfaoyGgea41ZGab9fYQlE4sHazlbk5Tipe8FrEKn5t/TxumtjiN6aBbCSuvk+pR8wXWVJeZtdtaoHg==
+"@tiptap/extension-task-item@^3.3.0":
+  version "3.3.0"
+  resolved "https://registry.yarnpkg.com/@tiptap/extension-task-item/-/extension-task-item-3.3.0.tgz#d855e2c777d996f9ba499e4641b8aa4ad73af26b"
+  integrity sha512-M8iCGL4moowXnV7AsFxsY5Sj84GhljTEBo/47lKaT3Qq+GQr8loXJ8sLDUyfq4SihOfNwqLWpucA6sKTW1YXTw==
 
-"@tiptap/extension-task-list@2.24.2":
-  version "2.24.2"
-  resolved "https://registry.npmjs.org/@tiptap/extension-task-list/-/extension-task-list-2.24.2.tgz"
-  integrity sha512-83ahktl9NvtqQpVqYuwHVUrt/kEGG/q2qEQWJ0FkjNuut8l0yT+Mad2J/2aXskN8XSgFTiNlTeWFrkDcGrTCzw==
+"@tiptap/extension-task-list@^3.3.0":
+  version "3.3.0"
+  resolved "https://registry.yarnpkg.com/@tiptap/extension-task-list/-/extension-task-list-3.3.0.tgz#2fa3c9568e312529dab6769c34e4274f243f86e3"
+  integrity sha512-VxSnbiZgeUR61gV5UHcH6r7OOk3r/J01Fw4yQ5WtStFCGGyiDKUewg4n6yBqjcfKcMjGvvdPsei0eKddJxaYqw==
 
 "@tiptap/extension-text-style@^2.24.2":
   version "2.24.2"

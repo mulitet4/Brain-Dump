@@ -113,17 +113,43 @@
 /* Masonry layout styling */
 .masonry-grid {
   display: flex;
-  width: auto;
-  margin-left: -16px; /* Adjust the spacing */
+  width: 100%;
+  gap: 1rem;
+  box-sizing: border-box;
 }
 
 .masonry-grid-column {
-  padding-left: 16px; /* Adjust the spacing */
+  flex: 1;
+  min-width: 0;
   background-clip: padding-box;
+  box-sizing: border-box;
+}
+
+.masonry-grid-column > div {
+  width: 100%;
+  margin-bottom: 1rem;
+  box-sizing: border-box;
 }
 
 .card-style {
-  @apply bg-background border border-border shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border;
+  @apply bg-background border border-border shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border rounded-xl;
+}
+
+/* Ensure note cards don't overflow */
+.masonry-grid .note-card {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 0.75rem;
+}
+
+/* Ensure content inside notes is properly contained */
+.note-content-container {
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  word-break: break-word;
+  hyphens: auto;
+  border-radius: 0.75rem;
 }
 
 @layer components {
@@ -168,7 +194,6 @@
     @apply mt-1;
   }
 
-  /* Note content rendering styles */
   .note-content h1 {
     @apply text-xl font-semibold mb-3 text-foreground/90;
   }
@@ -211,5 +236,104 @@
 
   .note-content pre {
     @apply bg-muted p-3 rounded-md overflow-x-auto text-sm font-mono my-3;
+  }
+
+  /* TipTap Editor Styles */
+  .tiptap {
+    outline: none;
+    background-image: linear-gradient();
+    border-radius: 1rem;
+    padding: 1.5px;
+    position: relative;
+  }
+
+  .tiptap::after {
+    position: absolute;
+    content: "";
+    top: -10px;
+    left: -10px;
+    background: radial-gradient(
+      ellipse at center,
+      #ffffff,
+      rgba(255, 255, 255, 0.3),
+      rgba(255, 255, 255, 0.1),
+      rgba(0, 0, 0, 0),
+      rgba(0, 0, 0, 0),
+      rgba(0, 0, 0, 0),
+      rgba(0, 0, 0, 0)
+    );
+    width: 30px;
+    height: 30px;
+    filter: blur(1px);
+  }
+
+  .tiptap .ProseMirror {
+    background-color: rgba(0, 0, 0, 0.5);
+    border-radius: 0.95rem;
+    overflow: hidden;
+  }
+
+  .tiptap p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    color: hsl(var(--muted-foreground));
+    pointer-events: none;
+    height: 0;
+  }
+
+  /* Task List Styles */
+  .tiptap ul[data-type="taskList"] {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .tiptap ul[data-type="taskList"] li {
+    display: flex;
+    align-items: flex-start;
+    margin: 0.5rem 0;
+  }
+
+  .tiptap ul[data-type="taskList"] li[data-checked="true"] > div {
+    text-decoration: line-through;
+    opacity: 0.6;
+  }
+
+  .tiptap ul[data-type="taskList"] li > label {
+    flex: 0 0 auto;
+    margin-right: 0.5rem;
+    user-select: none;
+    margin-top: 0.125rem;
+  }
+
+  .tiptap ul[data-type="taskList"] li > div {
+    flex: 1 1 auto;
+  }
+
+  .tiptap ul[data-type="taskList"] input[type="checkbox"] {
+    cursor: pointer;
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.25rem;
+    appearance: none;
+    background-color: transparent;
+    position: relative;
+  }
+
+  .tiptap ul[data-type="taskList"] input[type="checkbox"]:checked {
+    background-color: hsl(var(--primary));
+    border-color: hsl(var(--primary));
+  }
+
+  .tiptap ul[data-type="taskList"] input[type="checkbox"]:checked::after {
+    content: "✓";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: hsl(var(--primary-foreground));
+    font-size: 0.75rem;
+    font-weight: bold;
   }
 }

@@ -1,0 +1,57 @@
+.elegantButton {
+  position: relative;
+  overflow: hidden;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid #2c2c2c;
+  background-color: #1a1a1a;
+  color: white;
+  font-size: 0.875rem;
+  font-weight: bold;
+  cursor: pointer;
+  border-radius: 30px;
+  transition: all 400ms ease-in-out;
+  outline: none;
+  background-image: linear-gradient(
+    to bottom right,
+    rgba(64, 64, 64, 0.6),
+    rgba(64, 64, 64, 0.1),
+    rgba(64, 64, 64, 0.1)
+  );
+}
+
+.elegantButton::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.25) 0%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  transform: scale(0);
+  transition: transform 500ms ease-in-out;
+}
+
+.elegantButton:hover::before {
+  transform: scale(4);
+}
+
+.elegantButton::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  width: 30px;
+  height: 30px;
+  filter: blur(1px);
+  background: radial-gradient(
+    ellipse at center,
+    #aaaaaa,
+    rgba(255, 255, 255, 0.3),
+    rgba(255, 255, 255, 0.1),
+    rgba(0, 0, 0, 0),
+    rgba(0, 0, 0, 0),
+    rgba(0, 0, 0, 0),
+    rgba(0, 0, 0, 0)
+  );
+}

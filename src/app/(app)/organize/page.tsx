@@ -1,7 +1,7 @@
 "use client";
 
 // Force dynamic rendering - opt out of prerendering
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 import { useState, useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
@@ -171,27 +171,29 @@ function CreateCategoryDialog({
 
 export default function OrganizePage() {
   const { data: session } = useSession();
-  
+
   // Zustand stores
-  const { 
-    notes, 
-    isLoading: notesLoading, 
+  const {
+    notes,
+    isLoading: notesLoading,
     error: notesError,
     fetchNotes,
     updateNoteCategory,
-    needsInitialLoad: notesNeedLoad
+    needsInitialLoad: notesNeedLoad,
   } = useOfflineNotesStore();
-  
-  const { 
-    categories, 
-    isLoading: categoriesLoading, 
+
+  const {
+    categories,
+    isLoading: categoriesLoading,
     error: categoriesError,
     fetchCategories,
     addCategory,
-    needsInitialLoad: categoriesNeedLoad
+    needsInitialLoad: categoriesNeedLoad,
   } = useOfflineCategoriesStore();
 
-  const [activeNote, setActiveNote] = useState<OfflineNoteWithCategory | null>(null);
+  const [activeNote, setActiveNote] = useState<OfflineNoteWithCategory | null>(
+    null
+  );
   const [isDragging, setIsDragging] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
 
@@ -201,7 +203,7 @@ export default function OrganizePage() {
 
   // Use a ref to track initial data load
   const initialLoadCompletedRef = useRef(false);
-  
+
   useEffect(() => {
     if (session?.user && !initialLoadCompletedRef.current) {
       initialLoadCompletedRef.current = true;
@@ -209,7 +211,13 @@ export default function OrganizePage() {
       if (notesNeedLoad()) fetchNotes();
       if (categoriesNeedLoad()) fetchCategories();
     }
-  }, [session?.user, fetchNotes, fetchCategories, notesNeedLoad, categoriesNeedLoad]);
+  }, [
+    session?.user,
+    fetchNotes,
+    fetchCategories,
+    notesNeedLoad,
+    categoriesNeedLoad,
+  ]);
 
   function getCirclePosition(index: number, total: number, radius: number) {
     const angle = (2 * Math.PI * index) / total;
@@ -256,14 +264,11 @@ export default function OrganizePage() {
     const categoryId = over.id;
     const targetCategory = categories.find((c) => c.id === categoryId);
 
-    toast.promise(
-      updateNoteCategory(String(noteId), String(categoryId)),
-      {
-        loading: `Moving note to ${targetCategory?.name}...`,
-        success: `Note moved to ${targetCategory?.name}`,
-        error: "Failed to update note category",
-      }
-    );
+    toast.promise(updateNoteCategory(String(noteId), String(categoryId)), {
+      loading: `Moving note to ${targetCategory?.name}...`,
+      success: `Note moved to ${targetCategory?.name}`,
+      error: "Failed to update note category",
+    });
   };
 
   const handleDragCancel = () => {
@@ -298,10 +303,7 @@ export default function OrganizePage() {
         </div>
 
         {error && (
-          <p
-            className="text-sm text-destructive mb-4 text-center"
-            role="alert"
-          >
+          <p className="text-sm text-destructive mb-4 text-center" role="alert">
             {error}
           </p>
         )}
@@ -341,7 +343,8 @@ export default function OrganizePage() {
 
                 {categories
                   .filter(
-                    (category) => category.name.toLowerCase() !== "uncategorized"
+                    (category) =>
+                      category.name.toLowerCase() !== "uncategorized"
                   )
                   .map((category, index, filtered) => {
                     const position = getCirclePosition(
@@ -403,14 +406,17 @@ export default function OrganizePage() {
 
           <DragOverlay>
             {activeNote && (
-              <Card className="w-full max-w-md opacity-70 shadow-lg">
+              <Card className="w-full max-w-md opacity-70 shadow-lg rounded-xl">
                 <CardHeader className="p-4">
                   <p className="text-sm text-muted-foreground">
-                    {new Date(activeNote.createdAt).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
+                    {new Date(activeNote.createdAt).toLocaleDateString(
+                      undefined,
+                      {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      }
+                    )}
                   </p>
                 </CardHeader>
                 <CardContent className="p-4">

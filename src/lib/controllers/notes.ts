@@ -84,7 +84,7 @@ export function extractPlainTextFromHtml(htmlContent: string): string {
   }
 }
 
-export async function createNote(userId: string, title: string, content: string, categoryId?: string, id?: string) {
+export async function createNote(userId: string, title: string, content: string, categoryId?: string, id?: string, tags?: string[]) {
   // Standardize content format to ensure it's stored as TipTap JSON
   const normalizedContent = normalizeNoteContent(content);
   
@@ -111,7 +111,8 @@ export async function createNote(userId: string, title: string, content: string,
     title,
     content: normalizedContent,
     userId,
-    categoryId: category.id
+    categoryId: category.id,
+    tags: tags || []
   };
 
   // Support for offline-generated IDs
@@ -160,19 +161,25 @@ export async function updateNoteCategory(noteId: string, categoryId: string, use
   });
 }
 
-export async function updateNoteContent(noteId: string, title: string, content: string, userId: string) {
+export async function updateNoteContent(noteId: string, title: string, content: string, userId: string, tags?: string[]) {
   // Standardize content format to ensure it's stored as TipTap JSON
   const normalizedContent = normalizeNoteContent(content);
+  
+  const updateData: any = {
+    title,
+    content: normalizedContent
+  };
+
+  if (tags !== undefined) {
+    updateData.tags = tags;
+  }
   
   return prisma.note.update({
     where: {
       id: noteId,
       userId // Ensure the note belongs to the user
     },
-    data: {
-      title,
-      content: normalizedContent
-    },
+    data: updateData,
     include: {
       category: true
     }

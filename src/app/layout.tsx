@@ -29,17 +29,25 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-}
+};
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html lang="en" className={`${geistMono.className} dark`}>
       <head>
         <link rel="manifest" href="/manifest.json" />
+        <meta name="google" content="notranslate" />
         <meta name="theme-color" content="#000000" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta
+          name="apple-mobile-web-app-status-bar-style"
+          content="black-translucent"
+        />
         <meta name="apple-mobile-web-app-title" content="Brain Dump" />
         <meta name="application-name" content="Brain Dump" />
         <link rel="icon" type="image/png" href="/icons/icon-192x192.png" />
@@ -49,8 +57,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="flex flex-col min-h-screen font-sans antialiased bg-background dark">
         <NextAuthProvider>
-            {children}
-            <Toaster position="bottom-right" />
+          {children}
+          <Toaster position="bottom-right" />
         </NextAuthProvider>
         <PWARegister />
         <Analytics />

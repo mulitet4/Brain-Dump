@@ -4,6 +4,7 @@ import { Category, Note } from '@prisma/client';
 import { offlineDB, OfflineNote, OfflineCategory } from '@/lib/controllers/offline-db';
 import { syncService, SyncStatus } from '@/lib/controllers/sync-service';
 import { normalizeNoteContent } from '@/lib/controllers/notes';
+import { toast } from 'sonner';
 
 interface OfflineNoteWithCategory extends OfflineNote {
   category?: OfflineCategory;
@@ -18,7 +19,8 @@ interface OfflineNotesState {
   
   // Actions
   fetchNotes: (force?: boolean) => Promise<void>;
-  addNote: (title: string, content: string, categoryId?: string) => Promise<OfflineNote | null>;
+  addNote: (title: string, content: string, categoryId?: string, tags?: string[]) => Promise<OfflineNote | null>;
+  addOfflineNote: (title: string, content: string, categoryId?: string, tags?: string[]) => Promise<OfflineNote | null>;
   updateNote: (noteId: string, title: string, content: string) => Promise<OfflineNote | null>;
   deleteNote: (noteId: string) => Promise<boolean>;
   batchDeleteNotes: (noteIds: string[]) => Promise<boolean>;
@@ -28,6 +30,7 @@ interface OfflineNotesState {
   clearError: () => void;
   forceRefresh: () => Promise<void>;
   triggerSync: () => Promise<void>;
+  syncOfflineNotesToServer: () => Promise<void>;
   
   // Helper methods
   needsInitialLoad: () => boolean;
@@ -116,7 +119,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         }
       },
 
-      addNote: async (title: string, content: string, categoryId?: string) => {
+      addNote: async (title: string, content: string, categoryId?: string, tags?: string[]) => {
         try {
           // Get the current user ID from the session
           const userId = typeof window !== 'undefined' 
@@ -130,9 +133,31 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           // Normalize content to TipTap JSON format
           const normalizedContent = normalizeNoteContent(content);
           
+          // Generate AI tags if not provided
+          let finalTags = tags || [];
+          if (!tags || tags.length === 0) {
+            try {
+              const response = await fetch('/api/ai/tags', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ content: normalizedContent }),
+              });
+              
+              if (response.ok) {
+                const result = await response.json();
+                finalTags = result.tags || [];
+              }
+            } catch (error) {
+              console.warn('Failed to generate AI tags:', error);
+              // Continue without tags
+            }
+          }
+          
           // Create note in offline database with the user ID
           const noteId = crypto.randomUUID ? crypto.randomUUID() : `temp-${Date.now()}`;
-          const newNote = await offlineDB.createNote(title, normalizedContent, categoryId, userId);
+          const newNote = await offlineDB.createNote(title, normalizedContent, categoryId, userId, finalTags);
           
           if (newNote) {
             // Update store state
@@ -149,6 +174,105 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           console.error("Error adding note:", error);
           set({ error: "Failed to add note" });
           return null;
+        }
+      },
+
+      addOfflineNote: async (title: string, content: string, categoryId?: string, tags?: string[]) => {
+        try {
+          // Get user ID (could be guest ID)
+          const userId = typeof window !== 'undefined' 
+            ? sessionStorage.getItem('userId') || localStorage.getItem('userId') || localStorage.getItem('guestUserId')
+            : null;
+            
+          if (!userId) {
+            // Create a guest ID if none exists
+            const guestId = `guest-${Date.now()}`;
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('guestUserId', guestId);
+              sessionStorage.setItem('userId', guestId);
+            }
+          }
+          
+          const finalUserId = userId || `guest-${Date.now()}`;
+          
+          // Normalize content to TipTap JSON format
+          const normalizedContent = normalizeNoteContent(content);
+          
+          // For offline notes, we skip AI tag generation
+          const finalTags = tags || [];
+          
+          // Create note in offline database
+          const newNote = await offlineDB.createNote(title, normalizedContent, categoryId, finalUserId, finalTags);
+          
+          if (newNote) {
+            // Update store state
+            set(state => ({
+              notes: [newNote, ...state.notes]
+            }));
+          }
+          
+          return newNote;
+        } catch (error) {
+          console.error("Error adding offline note:", error);
+          set({ error: "Failed to add note" });
+          return null;
+        }
+      },
+
+      syncOfflineNotesToServer: async () => {
+        try {
+          // Get the current authenticated user
+          const currentUserId = typeof window !== 'undefined' 
+            ? sessionStorage.getItem('userId') || localStorage.getItem('userId') 
+            : null;
+          
+          const guestId = typeof window !== 'undefined' 
+            ? localStorage.getItem('guestUserId')
+            : null;
+            
+          if (!currentUserId || !guestId || currentUserId === guestId) {
+            return; // No authenticated user or no guest notes to sync
+          }
+          
+          // Get all guest notes
+          const guestNotes = await offlineDB.getNotes(guestId);
+          
+          if (guestNotes.length === 0) {
+            return; // No notes to sync
+          }
+          
+          // Create all guest notes under the authenticated user
+          for (const guestNote of guestNotes) {
+            try {
+              await offlineDB.createNote(
+                guestNote.title,
+                guestNote.content,
+                guestNote.categoryId,
+                currentUserId,
+                guestNote.tags || []
+              );
+            } catch (error) {
+              console.error('Error syncing guest note:', error);
+            }
+          }
+          
+          // Delete guest notes
+          for (const guestNote of guestNotes) {
+            await offlineDB.deleteNote(guestNote.id);
+          }
+          
+          // Clear guest ID
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('guestUserId');
+          }
+          
+          // Refresh notes
+          await get().fetchNotes(true);
+          
+          toast.success(`Synced ${guestNotes.length} offline notes to your account!`);
+        } catch (error) {
+          console.error('Error syncing offline notes:', error);
+          set({ error: 'Failed to sync offline notes' });
         }
       },
 
