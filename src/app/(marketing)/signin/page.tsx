@@ -1,11 +1,18 @@
-'use client'
+"use client";
 
 import { useEffect, useState } from "react";
 import { useSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { UserCircle, Lock, AlertCircle } from "lucide-react";
+import { ElegantButton } from "@/components/ui/elegant-button";
+import { UserCircle, Lock, AlertCircle, ArrowLeft } from "lucide-react";
 import { siteConfig } from "@/lib/config";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardDescription,
+} from "@/components/ui/card";
 
 export default function SigninPage() {
   const { data: session, status } = useSession();
@@ -14,51 +21,64 @@ export default function SigninPage() {
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.push('/app');
+      router.push("/app");
     }
   }, [status, router]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground px-4">
-      {/* Hero Section */}
-      <div className="w-full max-w-md mx-auto bg-white/5 border border-border rounded-none p-8 flex flex-col items-center">
-        <h1 className="text-2xl md:text-3xl font-mono mb-3">Sign in to {siteConfig.name}</h1>
-        <p className="text-sm text-muted-foreground mb-6 text-center">
-          Capture, organize, and find your thoughts instantly.<br />
-        </p>
-        <Button
-          variant="outline"
-          className="w-full flex items-center justify-center gap-2 rounded-none"
-          onClick={() => {
-            try {
-              setError(null);
-              signIn("google", { callbackUrl: '/app' });
-            } catch (err) {
-              console.error("Sign-in error:", err);
-              setError("Failed to sign in. Please try again.");
-            }
-          }}
-          disabled={status === "loading"}
+    <div className="min-h-screen bg-background text-foreground flex flex-col">
+      {/* Back button - positioned absolutely to not affect centering */}
+      <div className="absolute top-6 left-6 z-10">
+        <ElegantButton
+          onClick={() => router.push("/")}
+          className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
         >
-          <UserCircle className="h-5 w-5" />
-          Sign in with Google
-        </Button>
-        
-        {error && (
-          <div className="mt-4 p-2 bg-destructive/10 text-destructive text-sm rounded flex items-center gap-2">
-            <AlertCircle className="w-4 h-4" />
-            {error}
-          </div>
-        )}
-        
-        <div className="mt-6 flex flex-col items-center gap-2 w-full">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Lock className="w-4 h-4" />
-            Your data is private and secure.
-          </div>
-        </div>
+          <ArrowLeft className="h-4 w-4" />
+          <span>Back to App</span>
+        </ElegantButton>
+      </div>
+
+      {/* Perfectly centered signin card */}
+      <div className="flex-1 flex items-center justify-center px-4">
+        <Card className="w-full max-w-sm card-style">
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl font-bold">
+              Sign in to {siteConfig.name}
+            </CardTitle>
+            <CardDescription className="text-sm">
+              Capture, organize, and find your thoughts instantly.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <ElegantButton
+              onClick={() => {
+                try {
+                  setError(null);
+                  signIn("google", { callbackUrl: "/" });
+                } catch (err) {
+                  console.error("Sign-in error:", err);
+                  setError("Failed to sign in. Please try again.");
+                }
+              }}
+              disabled={status === "loading"}
+              className="w-full flex items-center justify-center gap-2"
+            >
+              <UserCircle className="h-4 w-4" />
+              <span>
+                {status === "loading" ? "Signing in..." : "Sign in with Google"}
+              </span>
+            </ElegantButton>
+
+            {error && (
+              <div className="p-3 bg-destructive/10 text-destructive text-sm rounded-md flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
 }
-   

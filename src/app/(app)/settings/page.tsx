@@ -5,9 +5,18 @@ export const dynamic = "force-dynamic";
 
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Calendar,
+  DollarSign,
+  DoorOpen,
+  Save,
+  LogIn,
+} from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { ElegantButton } from "@/components/ui/elegant-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -18,22 +27,139 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { getInitials } from "@/lib/utils";
-import { SyncStatusDetails } from "@/components/app/sync-status-indicator";
-import { ArrowLeft } from "lucide-react";
+
+const SUBSCRIPTION_PRICE = "10"; // Example price
+const SUBSCRIPTION_CURRENCY = "USD";
+
+// Declare Lemon.js global
+declare global {
+  interface Window {
+    LemonSqueezy: {
+      Url: {
+        Open: (url: string) => void;
+      };
+    };
+  }
+}
+
+interface Subscription {
+  id: string;
+  lemonSqueezyId: string;
+  productName: string;
+  variantName: string;
+  status: string;
+  statusFormatted: string;
+  renewsAt: string | null;
+  endsAt: string | null;
+  trialEndsAt: string | null;
+  userName: string;
+  userEmail: string;
+}
 
 export default function SettingsPage() {
-  const { data: session, update } = useSession();
+  const { data: session, update, status } = useSession();
   const router = useRouter();
   const [name, setName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [billingLoading, setBillingLoading] = useState(true);
+  const [creatingCheckout, setCreatingCheckout] = useState(false);
 
   useEffect(() => {
     if (session?.user?.name) {
       setName(session.user.name);
     }
   }, [session?.user?.name]);
+
+  useEffect(() => {
+    // Only load Lemon.js and fetch subscription if user is authenticated
+    if (session) {
+      // Load Lemon.js script
+      const script = document.createElement("script");
+      script.src = "https://app.lemonsqueezy.com/js/lemon.js";
+      script.defer = true;
+      document.head.appendChild(script);
+
+      fetchSubscription();
+
+      return () => {
+        document.head.removeChild(script);
+      };
+    }
+  }, [session]);
+
+  const fetchSubscription = async () => {
+    try {
+      const response = await fetch("/api/subscriptions");
+      if (response.ok) {
+        const data = await response.json();
+        setSubscription(data);
+      }
+    } catch (error) {
+      console.error("Error fetching subscription:", error);
+    } finally {
+      setBillingLoading(false);
+    }
+  };
+
+  const createCheckout = async () => {
+    setCreatingCheckout(true);
+    try {
+      const response = await fetch("/api/subscriptions", {
+        method: "POST",
+      });
+
+      if (response.ok) {
+        const { checkoutUrl } = await response.json();
+
+        // Open checkout overlay
+        if (window.LemonSqueezy?.Url?.Open) {
+          window.LemonSqueezy.Url.Open(checkoutUrl);
+        } else {
+          // Fallback to opening in new tab
+          window.open(checkoutUrl, "_blank");
+        }
+      } else {
+        console.error("Failed to create checkout");
+      }
+    } catch (error) {
+      console.error("Error creating checkout:", error);
+    } finally {
+      setCreatingCheckout(false);
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case "active":
+      case "on_trial":
+        return "bg-green-100 text-green-800";
+      case "past_due":
+        return "bg-yellow-100 text-yellow-800";
+      case "cancelled":
+      case "expired":
+        return "bg-red-100 text-red-800";
+      case "paused":
+        return "bg-gray-100 text-gray-800";
+      default:
+        return "bg-gray-100 text-gray-800";
+    }
+  };
+
+  const isActiveSubscription = (status: string) => {
+    return ["active", "on_trial"].includes(status);
+  };
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+  };
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,7 +201,7 @@ export default function SettingsPage() {
       setIsSaving(false);
     }
   };
-  if (isLoading) {
+  if (status === "loading" || isLoading) {
     return (
       <div className="space-y-6">
         <div className="animate-pulse space-y-4">
@@ -84,73 +210,209 @@ export default function SettingsPage() {
       </div>
     );
   }
+
+  // Show login prompt if user is not authenticated
+  if (status === "unauthenticated" || !session) {
+    return (
+      <div className="space-y-6">
+        {/* Back button */}
+        <div className="mb-4">
+          <ElegantButton
+            onClick={() => router.push("/")}
+            className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to App</span>
+          </ElegantButton>
+        </div>
+
+        <div className="flex items-center justify-center min-h-[400px]">
+          <Card className="w-full max-w-xs card-style">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2"></CardTitle>
+              <CardDescription>
+                Log in to view your profile and manage your account settings.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="text-center">
+              <ElegantButton
+                onClick={() => router.push("/signin")}
+                className="flex items-center gap-2 mx-auto"
+              >
+                <LogIn className="h-4 w-4" />
+                Log in
+              </ElegantButton>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Back button */}
       <div className="mb-4">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => router.push("/app")}
+        <ElegantButton
+          onClick={() => router.push("/")}
           className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Back to App</span>
-        </Button>
+        </ElegantButton>
       </div>
 
-      {/* Profile Section */}
-      <Card className="w-fit border border-border bg-background bottom-shadow rounded-xl">
-        <CardContent className="space-y-6 pt-4">
-          <div className="flex items-center space-x-4">
-            <Avatar className="h-20 w-20">
-              <AvatarImage src={session?.user?.image || ""} />
-              <AvatarFallback className="text-lg">
-                {session?.user?.name ? getInitials(session.user.name) : "U"}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <h3 className="text-lg font-medium">{session?.user?.name}</h3>
-              <p className="text-sm text-muted-foreground">
-                {session?.user?.email}
-              </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Profile Section */}
+        <Card className="card-style">
+          <CardHeader>
+            <CardTitle>Profile</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="flex items-center space-x-4">
+              <Avatar className="h-16 w-16">
+                <AvatarImage src={session?.user?.image || ""} />
+                <AvatarFallback className="text-lg">
+                  {session?.user?.name ? getInitials(session.user.name) : "U"}
+                </AvatarFallback>
+              </Avatar>
+              <div>
+                <h3 className="text-lg font-medium">{session?.user?.name}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {session?.user?.email}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <form onSubmit={handleSaveName} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Display Name</Label>
-              <Input
-                id="name"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Enter your name"
-                className="max-w-md"
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={isSaving || name === session?.user?.name}
-            >
-              {isSaving ? "Saving..." : "Save Changes"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+            <form onSubmit={handleSaveName} className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end sm:gap-2">
+                <div className="flex-1 space-y-2">
+                  <Label className="ml-3" htmlFor="name">
+                    Display Name
+                  </Label>
+                  <Input
+                    id="name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Enter your name"
+                    className="w-full rounded-full"
+                  />
+                </div>
 
-      {/* Sync Status Section */}
-      <Card className="border border-border bg-background bottom-shadow rounded-xl">
-        <CardHeader>
-          <CardTitle>Sync Status</CardTitle>
-          <CardDescription>
-            Monitor your offline data synchronization status
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <SyncStatusDetails />
-        </CardContent>
-      </Card>
+                <div className="mt-2 sm:mt-0">
+                  <ElegantButton
+                    type="submit"
+                    disabled={isSaving || name === session?.user?.name}
+                    className="flex flex-row items-center"
+                  >
+                    <Save className="size-4 mr-2 opacity-70" />
+                    {isSaving ? "Saving..." : "Save?"}
+                  </ElegantButton>
+                </div>
+              </div>
+
+              <div className="w-full">
+                <ElegantButton
+                  onClick={() => signOut({ callbackUrl: "/" })}
+                  className="text-red-600 hover:text-red-700 flex flex-row items-center"
+                >
+                  <DoorOpen className="size-4 mr-2 opacity-70" />
+                  Log out?
+                </ElegantButton>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        {/* Billing Section */}
+        <Card className="card-style">
+          <CardHeader>
+            <CardTitle>Billing</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {billingLoading ? (
+              <div className="animate-pulse space-y-4">
+                <div className="h-24 bg-muted rounded"></div>
+              </div>
+            ) : subscription ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-medium">{subscription.variantName}</h4>
+                    <p className="text-sm text-muted-foreground">
+                      {subscription.productName}
+                    </p>
+                  </div>
+                  <Badge className={getStatusColor(subscription.status)}>
+                    {subscription.statusFormatted}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
+                  {subscription.renewsAt &&
+                    isActiveSubscription(subscription.status) && (
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <div>
+                          <p className="text-sm font-medium">
+                            Next Billing Date
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            {formatDate(subscription.renewsAt)}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  {subscription.endsAt &&
+                    !isActiveSubscription(subscription.status) && (
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <div>
+                          <p className="text-sm font-medium">
+                            Subscription Ends
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            {formatDate(subscription.endsAt)}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  <div className="flex items-center gap-2">
+                    <DollarSign className="h-4 w-4 text-muted-foreground" />
+                    <div>
+                      <p className="text-sm font-medium">Price</p>
+                      <p className="text-sm text-muted-foreground">
+                        ${SUBSCRIPTION_PRICE}/
+                        {SUBSCRIPTION_CURRENCY === "USD" ? "month" : "month"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <ElegantButton>Manage Subscription</ElegantButton>
+              </div>
+            ) : (
+              <div className="text-center py-4">
+                <div className="mb-4">
+                  <h4 className="text-lg font-medium">
+                    No Active Subscription
+                  </h4>
+                  <p className="text-muted-foreground">
+                    Subscribe to Brain Dump Pro to unlock all features.
+                  </p>
+                </div>
+                <ElegantButton
+                  onClick={createCheckout}
+                  disabled={creatingCheckout}
+                >
+                  {creatingCheckout
+                    ? "Creating..."
+                    : `Subscribe for $${SUBSCRIPTION_PRICE}/month`}
+                </ElegantButton>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

@@ -14,7 +14,7 @@ export function SpaciousAiButton({
 }: SpaciousAiButtonProps) {
   return (
     <div
-      onClick={onClick}
+      onMouseUp={onClick}
       className={`${styles.button} ${styles.flexContainer} ${className}`}
       role="button"
       tabIndex={0}

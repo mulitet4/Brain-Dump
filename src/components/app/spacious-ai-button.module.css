@@ -9,7 +9,7 @@
   border: none;
   font-size: 1rem;
   cursor: pointer;
-  position: relative;
+  position: absolute;
   background: hsl(var(--background));
   border-radius: 18px;
   color: hsl(var(--foreground));
