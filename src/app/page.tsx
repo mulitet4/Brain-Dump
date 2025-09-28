@@ -2,7 +2,14 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useMemo,
+  Suspense,
+} from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -64,7 +71,7 @@ interface NoteWithCategory extends OfflineNote {
   category?: OfflineCategory;
 }
 
-export default function HomePage() {
+function HomePageContent() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1642,5 +1649,32 @@ export default function HomePage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-background flex flex-col">
+          <header className="flex items-center justify-between p-6">
+            <Skeleton className="h-8 w-8 rounded-lg" />
+            <Skeleton className="h-10 w-10 rounded-full" />
+          </header>
+          <div className="flex-1 flex items-center justify-center px-6 pb-6">
+            <div className="w-full max-w-4xl space-y-8">
+              <Skeleton className="h-4 w-48 mx-auto" />
+              <div className="space-y-4">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-3/4" />
+                <Skeleton className="h-6 w-1/2" />
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <HomePageContent />
+    </Suspense>
   );
 }
