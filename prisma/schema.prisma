@@ -120,6 +120,7 @@ model Note {
   id         String    @id @default(uuid())
   title      String
   content    String    @db.Text
+  tags       String[]  @default([])
   userId     String
   categoryId String?
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -129,4 +130,5 @@ model Note {
 
   @@index([userId])
   @@index([categoryId])
+  @@index([tags])
 }

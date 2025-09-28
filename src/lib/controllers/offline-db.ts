@@ -6,6 +6,7 @@ export interface OfflineNote {
   id: string;
   title: string;
   content: string;
+  tags: string[];
   categoryId?: string;
   userId: string;
   createdAt: Date;
@@ -149,13 +150,14 @@ export class OfflineDatabase extends Dexie {
   }
 
   // Note management methods
-  async createNote(title: string, content: string, categoryId?: string, userId?: string) {
+  async createNote(title: string, content: string, categoryId?: string, userId?: string, tags: string[] = []) {
     if (!userId) throw new Error('User ID is required');
     
     const note: OfflineNote = {
       id: uuidv4(),
       title,
       content,
+      tags,
       categoryId,
       userId,
       createdAt: new Date(),
@@ -169,7 +171,7 @@ export class OfflineDatabase extends Dexie {
     return note;
   }
 
-  async updateNote(id: string, updates: Partial<Pick<OfflineNote, 'title' | 'content' | 'categoryId'>>) {
+  async updateNote(id: string, updates: Partial<Pick<OfflineNote, 'title' | 'content' | 'categoryId' | 'tags'>>) {
     const note = await this.notes.get(id);
     if (!note) throw new Error('Note not found');
 

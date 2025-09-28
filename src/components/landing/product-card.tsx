@@ -8,15 +8,17 @@ interface ProductCardProps {
   className?: string;
 }
 
-export default function ProductCard({ 
-  code, 
-  name, 
-  children, 
+export default function ProductCard({
+  code,
+  name,
+  children,
   isFree = false,
-  className = ""
+  className = "",
 }: ProductCardProps) {
   return (
-    <div className={`bg-background rounded-none border border-border ${className}`}>
+    <div
+      className={`bg-background rounded-xl border border-border ${className}`}
+    >
       <div className="p-3 border-b border-border flex justify-between items-center">
         <span className="text-sm text-muted-foreground font-mono">{code}</span>
         <span className="text-sm text-muted-foreground">
