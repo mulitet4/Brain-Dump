@@ -4,6 +4,43 @@ import { google } from "@ai-sdk/google";
 import prisma from "./prisma";
 
 /**
+ * Checks if a user has enough AI credits and deducts them.
+ * @param userId The ID of the user.
+ * @param cost The number of credits to deduct (default: 1).
+ * @param action A description of the action that consumes the credits.
+ * @throws An error if the user has insufficient credits.
+ */
+async function consumeAiCredits(
+  userId: string,
+  action: string,
+  cost: number = 1
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { aiCredits: true },
+  });
+
+  if (!user || user.aiCredits < cost) {
+    throw new Error("Insufficient AI credits.");
+  }
+
+  // Use a transaction to decrement credits and log the history simultaneously
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { aiCredits: { decrement: cost } },
+    }),
+    prisma.aiCreditHistory.create({
+      data: {
+        userId,
+        action,
+        cost,
+      },
+    }),
+  ]);
+}
+
+/**
  * Retrieve uncategorized notes for a user
  */
 export async function getUncategorizedNotes(userId: string) {
@@ -32,6 +69,9 @@ export async function organizeNotesWithAI(userId: string) {
     if (uncategorizedNotes.length === 0) {
       return { success: true, message: "No uncategorized notes found" };
     }
+
+    // Check and consume credits for the entire batch operation
+    await consumeAiCredits(userId, "organize-notes", uncategorizedNotes.length);
 
     // First get existing categories for this user
     const existingCategories = await prisma.category.findMany({
@@ -171,11 +211,16 @@ Respond in JSON format only:
  * @param content Note content to analyze
  * @returns Array of tags (up to 10)
  */
-export async function generateNoteTags(content: string): Promise<string[]> {
+export async function generateNoteTags(
+  userId: string,
+  content: string
+): Promise<string[]> {
   try {
     if (!content.trim()) {
       return [];
     }
+
+    await consumeAiCredits(userId, "generate-tags");
 
     const prompt = `
 Analyze the following note content and generate relevant tags. 
@@ -251,11 +296,17 @@ Return as a JSON array of strings only:
  * @param query User's search query
  * @returns Filtered array of notes that match the query
  */
-export async function searchNotesWithAI(notes: any[], query: string) {
+export async function searchNotesWithAI(
+  userId: string,
+  notes: any[],
+  query: string
+) {
   try {
     if (!notes.length) {
       return [];
     }
+
+    await consumeAiCredits(userId, "ai-search");
 
     // Prepare notes data for the prompt
     const notesData = notes.map((note) => ({
@@ -336,5 +387,114 @@ Example: ["note-id-1", "note-id-3"]
     console.error("AI search error:", error);
     // If AI search fails, return empty array
     return [];
+  }
+}
+
+/**
+ * Extracts a potential calendar event from a note.
+ * @param content Note content to analyze
+ * @returns A structured event object or null
+ */
+export async function extractEventFromNote(
+  userId: string,
+  content: string
+): Promise<{
+  summary: string;
+  description: string;
+  start: { dateTime: string; timeZone: string };
+  end: { dateTime: string; timeZone: string };
+} | null> {
+  try {
+    if (!content.trim()) {
+      return null;
+    }
+
+    await consumeAiCredits(userId, "extract-event");
+
+    const prompt = `
+Analyze the following note content and determine if it describes a calendar event.
+If it does, extract the event details. If not, return null.
+
+Today's date is ${new Date().toISOString()}.
+
+Note content:
+"${content}"
+
+Rules for extraction:
+- The event MUST have a clear title, date, and time.
+- If a date is mentioned without a year, assume the current year.
+- If a time is mentioned, provide it in ISO 8601 format.
+- The 'summary' should be a concise title for the event.
+- The 'description' can be a more detailed explanation.
+- 'start' and 'end' times must be in ISO 8601 format with a timezone (assume user's local time if not specified, use 'America/New_York' as a default).
+- If no end time is specified, assume a 1-hour duration.
+
+Respond in JSON format only with the extracted event, or return null if no event is found.
+
+Example of a valid event response:
+{
+  "summary": "Meeting with John",
+  "description": "Discuss the new project proposal.",
+  "start": { "dateTime": "2025-10-05T14:00:00-04:00", "timeZone": "America/New_York" },
+  "end": { "dateTime": "2025-10-05T15:00:00-04:00", "timeZone": "America/New_York" }
+}
+
+Example of a null response:
+null
+`;
+
+    const { text: result } = await generateText({
+      model: google("gemini-2.0-flash"),
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are an assistant that extracts calendar event details from text. Respond with either a JSON object of the event or null.",
+        },
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+      temperature: 0.1,
+      maxTokens: 300,
+    });
+
+    if (!result || result.toLowerCase().trim() === "null") {
+      return null;
+    }
+
+    try {
+      let cleanedResult = result.trim();
+      cleanedResult = cleanedResult
+        .replace(/^```(?:json)?/i, "")
+        .replace(/```$/, "")
+        .trim();
+
+      console.log(cleanedResult);
+
+      if (cleanedResult.toLowerCase() === "null") {
+        return null;
+      }
+
+      const event = JSON.parse(cleanedResult);
+
+      // Basic validation
+      if (event && event.summary && event.start && event.start.dateTime) {
+        console.log(event);
+        return event;
+      }
+    } catch (parseError) {
+      console.error(
+        "Failed to parse AI event extraction response:",
+        parseError,
+        result
+      );
+    }
+
+    return null;
+  } catch (error) {
+    console.error("AI event extraction error:", error);
+    return null;
   }
 }

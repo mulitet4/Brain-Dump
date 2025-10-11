@@ -21,7 +21,7 @@ export default function SigninPage() {
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.push("/app");
+      router.push("/");
     }
   }, [status, router]);
 

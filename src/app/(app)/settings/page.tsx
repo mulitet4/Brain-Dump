@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import { useState, useEffect } from "react";
-import { useSession } from "next-auth/react";
+import { useSession, signIn } from "next-auth/react";
 import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import {
@@ -45,7 +45,7 @@ declare global {
 
 interface Subscription {
   id: string;
-  lemonSqueezyId: string;
+  billingId: string;
   productName: string;
   variantName: string;
   status: string;
@@ -66,12 +66,47 @@ export default function SettingsPage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [billingLoading, setBillingLoading] = useState(true);
   const [creatingCheckout, setCreatingCheckout] = useState(false);
+  const [isGoogleConnected, setIsGoogleConnected] = useState(false);
+  const [hasCalendarAccess, setHasCalendarAccess] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(true);
+  const [isCalendarLoading, setIsCalendarLoading] = useState(false);
 
   useEffect(() => {
     if (session?.user?.name) {
       setName(session.user.name);
     }
   }, [session?.user?.name]);
+
+  useEffect(() => {
+    // Check for URL parameters from OAuth callback
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("calendar_connected") === "true") {
+      toast.success("Google Calendar access granted successfully!");
+      // Refresh the status to get updated permissions
+      (async () => {
+        await fetchGoogleIntegrationStatus();
+      })();
+      // Clean up URL
+      const newUrl = window.location.pathname;
+      window.history.replaceState({}, document.title, newUrl);
+    } else if (urlParams.get("error")) {
+      const error = urlParams.get("error");
+      const errorMessages = {
+        calendar_permission_denied: "Calendar permission was denied.",
+        invalid_request: "Invalid request. Please try again.",
+        callback_failed: "Authorization failed. Please try again.",
+        no_existing_account: "Please connect your Google account first.",
+      };
+      toast.error(
+        errorMessages[error as keyof typeof errorMessages] ||
+          "An error occurred during authorization."
+      );
+      // Clean up URL
+      const newUrl = window.location.pathname;
+      window.history.replaceState({}, document.title, newUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     // Only load Lemon.js and fetch subscription if user is authenticated
@@ -83,6 +118,7 @@ export default function SettingsPage() {
       document.head.appendChild(script);
 
       fetchSubscription();
+      fetchGoogleIntegrationStatus();
 
       return () => {
         document.head.removeChild(script);
@@ -128,6 +164,61 @@ export default function SettingsPage() {
       console.error("Error creating checkout:", error);
     } finally {
       setCreatingCheckout(false);
+    }
+  };
+
+  const fetchGoogleIntegrationStatus = async () => {
+    setIsGoogleLoading(true);
+    setIsCalendarLoading(true);
+    try {
+      const response = await fetch("/api/integrations/google/status");
+      if (response.ok) {
+        const data = await response.json();
+        setIsGoogleConnected(data.isConnected);
+        setHasCalendarAccess(data.hasCalendarAccess);
+      }
+    } catch (error) {
+      console.error("Error fetching Google integration status:", error);
+    } finally {
+      setIsGoogleLoading(false);
+      setIsCalendarLoading(false);
+    }
+  };
+
+  const handleGoogleConnect = () => {
+    signIn("google", {
+      callbackUrl: "/",
+    });
+  };
+
+  const handleCalendarPermissionRequest = async () => {
+    setIsCalendarLoading(true);
+    try {
+      const response = await fetch(
+        "/api/integrations/google/calendar/request-permission",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            returnUrl: "/settings",
+          }),
+        }
+      );
+
+      if (response.ok) {
+        const { authUrl } = await response.json();
+        // Redirect to Google's authorization page
+        window.location.href = authUrl;
+      } else {
+        toast.error("Failed to initiate calendar permission request.");
+      }
+    } catch (error) {
+      console.error("Error requesting calendar permissions:", error);
+      toast.error("An error occurred while requesting permissions.");
+    } finally {
+      setIsCalendarLoading(false);
     }
   };
 
@@ -265,7 +356,7 @@ export default function SettingsPage() {
         {/* Profile Section */}
         <Card className="card-style">
           <CardHeader>
-            <CardTitle>Profile</CardTitle>
+            <CardTitle className="instrument-serif-regular">Profile</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="flex items-center space-x-4">
@@ -327,7 +418,7 @@ export default function SettingsPage() {
         {/* Billing Section */}
         <Card className="card-style">
           <CardHeader>
-            <CardTitle>Billing</CardTitle>
+            <CardTitle className="instrument-serif-regular">Billing</CardTitle>
           </CardHeader>
           <CardContent>
             {billingLoading ? (
@@ -412,6 +503,79 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Integrations Section */}
+      <Card className="card-style">
+        <CardHeader>
+          <CardTitle className="instrument-serif-regular">
+            Integrations
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {isGoogleLoading ? (
+            <div className="animate-pulse h-10 bg-muted rounded"></div>
+          ) : (
+            <div className="space-y-4">
+              {/* Google Account Connection */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-4">
+                  <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+                    <span className="text-sm font-medium">G</span>
+                  </div>
+                  <div>
+                    <h4 className="font-medium">Google Account</h4>
+                    <p className="text-sm text-muted-foreground">
+                      {isGoogleConnected ? "Connected" : "Not Connected"}
+                    </p>
+                  </div>
+                </div>
+                {isGoogleConnected ? (
+                  <div className="flex items-center gap-2 text-green-600">
+                    <div className="h-2 w-2 bg-green-600 rounded-full"></div>
+                    <span className="text-sm">Connected</span>
+                  </div>
+                ) : (
+                  <ElegantButton onClick={handleGoogleConnect}>
+                    Connect
+                  </ElegantButton>
+                )}
+              </div>
+
+              {/* Google Calendar Integration - Only show if Google account is connected */}
+              {isGoogleConnected && (
+                <div className="border-t pt-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <Calendar className="h-6 w-6" />
+                      <div>
+                        <h4 className="font-medium">Google Calendar</h4>
+                        <p className="text-sm text-muted-foreground">
+                          {hasCalendarAccess
+                            ? "AI can create calendar events from your notes"
+                            : "Permission needed to create calendar events"}
+                        </p>
+                      </div>
+                    </div>
+                    {hasCalendarAccess ? (
+                      <div className="flex items-center gap-2 text-green-600">
+                        <div className="h-2 w-2 bg-green-600 rounded-full"></div>
+                        <span className="text-sm">Enabled</span>
+                      </div>
+                    ) : (
+                      <ElegantButton
+                        onClick={handleCalendarPermissionRequest}
+                        disabled={isCalendarLoading}
+                      >
+                        {isCalendarLoading ? "Requesting..." : "Grant Access"}
+                      </ElegantButton>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

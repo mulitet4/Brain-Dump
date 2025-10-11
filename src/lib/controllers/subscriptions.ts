@@ -1,5 +1,9 @@
 import prisma from "./prisma";
-import { lemonSqueezySetup, createCheckout, getSubscription } from "@lemonsqueezy/lemonsqueezy.js";
+import {
+  lemonSqueezySetup,
+  createCheckout,
+  getSubscription,
+} from "@lemonsqueezy/lemonsqueezy.js";
 
 /**
  * Lemon Squeezy configuration and utilities
@@ -13,31 +17,30 @@ export const LEMON_SQUEEZY_CONFIG = {
 } as const;
 
 export const SUBSCRIPTION_PRICE = 8; // $8 subscription
-export const SUBSCRIPTION_CURRENCY = 'USD';
+export const SUBSCRIPTION_CURRENCY = "USD";
 
 // Lemon Squeezy subscription status types
-export type SubscriptionStatus = 
-  | 'on_trial'
-  | 'active' 
-  | 'paused'
-  | 'past_due'
-  | 'unpaid'
-  | 'cancelled'
-  | 'expired';
+export type SubscriptionStatus =
+  | "on_trial"
+  | "active"
+  | "paused"
+  | "past_due"
+  | "unpaid"
+  | "cancelled"
+  | "expired";
 
 export const ACTIVE_SUBSCRIPTION_STATUSES: SubscriptionStatus[] = [
-  'on_trial',
-  'active',
+  "on_trial",
+  "active",
 ];
 
 export const INACTIVE_SUBSCRIPTION_STATUSES: SubscriptionStatus[] = [
-  'paused',
-  'past_due',
-  'unpaid',
-  'cancelled',
-  'expired',
+  "paused",
+  "past_due",
+  "unpaid",
+  "cancelled",
+  "expired",
 ];
-
 
 // Initialize Lemon Squeezy with API key
 lemonSqueezySetup({ apiKey: LEMON_SQUEEZY_CONFIG.apiKey });
@@ -49,12 +52,12 @@ export async function getUserSubscription(userId: string) {
   try {
     const subscription = await prisma.subscription.findUnique({
       where: { userId },
-      include: { user: true }
+      include: { user: true },
     });
-    
+
     return { subscription };
   } catch (error) {
-    console.error('Error getting user subscription:', error);
+    console.error("Error getting user subscription:", error);
     return { error };
   }
 }
@@ -65,14 +68,14 @@ export async function getUserSubscription(userId: string) {
 export async function hasActiveSubscription(userId: string) {
   try {
     const subscription = await prisma.subscription.findUnique({
-      where: { userId }
+      where: { userId },
     });
-    
+
     if (!subscription) return false;
-    
+
     return ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status as any);
   } catch (error) {
-    console.error('Error checking subscription status:', error);
+    console.error("Error checking subscription status:", error);
     return false;
   }
 }
@@ -80,7 +83,10 @@ export async function hasActiveSubscription(userId: string) {
 /**
  * Create a checkout URL for subscription
  */
-export async function createSubscriptionCheckout(userId: string, userEmail: string) {
+export async function createSubscriptionCheckout(
+  userId: string,
+  userEmail: string
+) {
   try {
     const { data: checkout, error } = await createCheckout(
       LEMON_SQUEEZY_CONFIG.storeId,
@@ -117,7 +123,7 @@ export async function createSubscriptionCheckout(userId: string, userEmail: stri
 
     return { checkoutUrl: checkout?.data.attributes.url };
   } catch (error) {
-    console.error('Error creating checkout:', error);
+    console.error("Error creating checkout:", error);
     return { error };
   }
 }
@@ -125,17 +131,20 @@ export async function createSubscriptionCheckout(userId: string, userEmail: stri
 /**
  * Create subscription record from webhook data
  */
-export async function createSubscriptionRecord(subscriptionData: any, customData: any) {
+export async function createSubscriptionRecord(
+  subscriptionData: any,
+  customData: any
+) {
   try {
     const userId = customData?.user_id;
     if (!userId) {
-      throw new Error('No user_id in custom data');
+      throw new Error("No user_id in custom data");
     }
 
     const subscription = await prisma.subscription.upsert({
       where: { userId },
       update: {
-        lemonSqueezyId: subscriptionData.id,
+        billingId: subscriptionData.id,
         orderId: subscriptionData.attributes.order_id?.toString(),
         orderItemId: subscriptionData.attributes.order_item_id?.toString(),
         productId: subscriptionData.attributes.product_id?.toString(),
@@ -146,16 +155,22 @@ export async function createSubscriptionRecord(subscriptionData: any, customData
         userEmail: subscriptionData.attributes.user_email,
         status: subscriptionData.attributes.status,
         statusFormatted: subscriptionData.attributes.status_formatted,
-        trialEndsAt: subscriptionData.attributes.trial_ends_at ? new Date(subscriptionData.attributes.trial_ends_at) : null,
+        trialEndsAt: subscriptionData.attributes.trial_ends_at
+          ? new Date(subscriptionData.attributes.trial_ends_at)
+          : null,
         billingAnchor: subscriptionData.attributes.billing_anchor,
-        renewsAt: subscriptionData.attributes.renews_at ? new Date(subscriptionData.attributes.renews_at) : null,
-        endsAt: subscriptionData.attributes.ends_at ? new Date(subscriptionData.attributes.ends_at) : null,
+        renewsAt: subscriptionData.attributes.renews_at
+          ? new Date(subscriptionData.attributes.renews_at)
+          : null,
+        endsAt: subscriptionData.attributes.ends_at
+          ? new Date(subscriptionData.attributes.ends_at)
+          : null,
         customerId: subscriptionData.attributes.customer_id?.toString(),
         storeId: subscriptionData.attributes.store_id?.toString(),
       },
       create: {
         userId,
-        lemonSqueezyId: subscriptionData.id,
+        billingId: subscriptionData.id,
         orderId: subscriptionData.attributes.order_id?.toString(),
         orderItemId: subscriptionData.attributes.order_item_id?.toString(),
         productId: subscriptionData.attributes.product_id?.toString(),
@@ -166,18 +181,24 @@ export async function createSubscriptionRecord(subscriptionData: any, customData
         userEmail: subscriptionData.attributes.user_email,
         status: subscriptionData.attributes.status,
         statusFormatted: subscriptionData.attributes.status_formatted,
-        trialEndsAt: subscriptionData.attributes.trial_ends_at ? new Date(subscriptionData.attributes.trial_ends_at) : null,
+        trialEndsAt: subscriptionData.attributes.trial_ends_at
+          ? new Date(subscriptionData.attributes.trial_ends_at)
+          : null,
         billingAnchor: subscriptionData.attributes.billing_anchor,
-        renewsAt: subscriptionData.attributes.renews_at ? new Date(subscriptionData.attributes.renews_at) : null,
-        endsAt: subscriptionData.attributes.ends_at ? new Date(subscriptionData.attributes.ends_at) : null,
+        renewsAt: subscriptionData.attributes.renews_at
+          ? new Date(subscriptionData.attributes.renews_at)
+          : null,
+        endsAt: subscriptionData.attributes.ends_at
+          ? new Date(subscriptionData.attributes.ends_at)
+          : null,
         customerId: subscriptionData.attributes.customer_id?.toString(),
         storeId: subscriptionData.attributes.store_id?.toString(),
       },
     });
-    
+
     return { subscription };
   } catch (error) {
-    console.error('Error creating subscription record:', error);
+    console.error("Error creating subscription record:", error);
     return { error };
   }
 }
@@ -188,20 +209,26 @@ export async function createSubscriptionRecord(subscriptionData: any, customData
 export async function updateSubscriptionRecord(subscriptionData: any) {
   try {
     const subscription = await prisma.subscription.update({
-      where: { lemonSqueezyId: subscriptionData.id },
+      where: { billingId: subscriptionData.id },
       data: {
         status: subscriptionData.attributes.status,
         statusFormatted: subscriptionData.attributes.status_formatted,
-        trialEndsAt: subscriptionData.attributes.trial_ends_at ? new Date(subscriptionData.attributes.trial_ends_at) : null,
+        trialEndsAt: subscriptionData.attributes.trial_ends_at
+          ? new Date(subscriptionData.attributes.trial_ends_at)
+          : null,
         billingAnchor: subscriptionData.attributes.billing_anchor,
-        renewsAt: subscriptionData.attributes.renews_at ? new Date(subscriptionData.attributes.renews_at) : null,
-        endsAt: subscriptionData.attributes.ends_at ? new Date(subscriptionData.attributes.ends_at) : null,
+        renewsAt: subscriptionData.attributes.renews_at
+          ? new Date(subscriptionData.attributes.renews_at)
+          : null,
+        endsAt: subscriptionData.attributes.ends_at
+          ? new Date(subscriptionData.attributes.ends_at)
+          : null,
       },
     });
-    
+
     return { subscription };
   } catch (error) {
-    console.error('Error updating subscription record:', error);
+    console.error("Error updating subscription record:", error);
     return { error };
   }
 }
@@ -212,17 +239,18 @@ export async function updateSubscriptionRecord(subscriptionData: any) {
 export async function getSubscriptionUrls(subscriptionId: string) {
   try {
     const { data: subscription, error } = await getSubscription(subscriptionId);
-    
+
     if (error) {
       throw new Error(`Failed to get subscription: ${error.message}`);
     }
-    
+
     return {
-      updatePaymentMethod: subscription?.data.attributes.urls?.update_payment_method,
+      updatePaymentMethod:
+        subscription?.data.attributes.urls?.update_payment_method,
       customerPortal: subscription?.data.attributes.urls?.customer_portal,
     };
   } catch (error) {
-    console.error('Error getting subscription URLs:', error);
+    console.error("Error getting subscription URLs:", error);
     return { error };
   }
 }

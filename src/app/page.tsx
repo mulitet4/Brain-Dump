@@ -62,8 +62,10 @@ import {
   Trash2,
   Square,
   Edit,
+  Calendar,
 } from "lucide-react";
 import { GitMerge as MergeIcon } from "lucide-react";
+import CalendarEventButton from "@/components/app/calendar-event-button";
 
 interface NoteWithCategory extends OfflineNote {
   content: string;
@@ -137,7 +139,7 @@ function HomePageContent() {
         ...note,
         tags: note.tags || [],
       })) as NoteWithCategory[],
-    [storeNotes]
+    [storeNotes],
   );
 
   // Configure editor
@@ -207,7 +209,7 @@ function HomePageContent() {
         ? "Edit your thought..."
         : "What's on your mind?";
       const placeholderExtension = editor.extensionManager.extensions.find(
-        (ext) => ext.name === "placeholder"
+        (ext) => ext.name === "placeholder",
       );
       if (placeholderExtension) {
         placeholderExtension.options.placeholder = placeholder;
@@ -401,21 +403,21 @@ function HomePageContent() {
         (note) =>
           note.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
           note.tags.some((tag) =>
-            tag.toLowerCase().includes(searchQuery.toLowerCase())
-          )
+            tag.toLowerCase().includes(searchQuery.toLowerCase()),
+          ),
       );
     }
 
     if (selectedTags.length > 0) {
       filtered = filtered.filter((note) =>
-        selectedTags.some((tag) => note.tags.includes(tag))
+        selectedTags.some((tag) => note.tags.includes(tag)),
       );
     }
 
     // Sort by most recent
     filtered.sort(
       (a, b) =>
-        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
     );
 
     setFilteredNotes(filtered);
@@ -488,7 +490,7 @@ function HomePageContent() {
           editingNote.id,
           title,
           content,
-          currentTags
+          currentTags,
         );
         if (updatedNote) {
           toast.success("Note updated successfully");
@@ -508,7 +510,7 @@ function HomePageContent() {
             title,
             content,
             undefined,
-            currentTags
+            currentTags,
           );
           if (savedNote) {
             toast.success("Saved note");
@@ -592,7 +594,7 @@ function HomePageContent() {
     setSelectedNotes((prev) =>
       prev.includes(noteId)
         ? prev.filter((id) => id !== noteId)
-        : [...prev, noteId]
+        : [...prev, noteId],
     );
   };
 
@@ -607,13 +609,13 @@ function HomePageContent() {
         router.push(`/?id=${note.id}`, { scroll: false });
       }
     },
-    [router, selectedNotes.length, isSearchMode]
+    [router, selectedNotes.length, isSearchMode],
   );
 
   // Toggle tag selection for filtering
   const toggleTag = useCallback((tag: string) => {
     setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
     );
   }, []);
 
@@ -647,7 +649,7 @@ function HomePageContent() {
 
       if (tagsToAdd.length > 0) {
         const uniqueNewTags = tagsToAdd.filter(
-          (tag) => !currentTags.includes(tag)
+          (tag) => !currentTags.includes(tag),
         );
         setCurrentTags((prevTags) => [...prevTags, ...uniqueNewTags]);
       }
@@ -685,14 +687,14 @@ function HomePageContent() {
       previewNote.id,
       title,
       content,
-      previewTags
+      previewTags,
     );
 
     if (updatedNote) {
       toast.success("Note updated");
       // Update the note in the main list without a full refetch
       setFilteredNotes((notes) =>
-        notes.map((n) => (n.id === previewNote.id ? updatedNote : n))
+        notes.map((n) => (n.id === previewNote.id ? updatedNote : n)),
       );
       // Also update the preview note itself to reflect changes
       setPreviewNote(updatedNote as NoteWithCategory);
@@ -702,7 +704,7 @@ function HomePageContent() {
   };
 
   const handlePreviewTagInputChange = (
-    e: React.ChangeEvent<HTMLInputElement>
+    e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const value = e.target.value;
     if (value.includes(",")) {
@@ -714,7 +716,7 @@ function HomePageContent() {
 
       if (tagsToAdd.length > 0) {
         const uniqueNewTags = tagsToAdd.filter(
-          (tag) => !previewTags.includes(tag)
+          (tag) => !previewTags.includes(tag),
         );
         setPreviewTags((prevTags) => [...prevTags, ...uniqueNewTags]);
       }
@@ -726,7 +728,7 @@ function HomePageContent() {
   };
 
   const handlePreviewTagInputKeyDown = (
-    e: React.KeyboardEvent<HTMLInputElement>
+    e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
     if (e.key === "Enter" && previewTagInput.trim()) {
       e.preventDefault();
@@ -748,7 +750,7 @@ function HomePageContent() {
     if (selectedNotes.length === 0) return;
     const notesToDelete = [...selectedNotes];
     setFilteredNotes((current) =>
-      current.filter((note) => !notesToDelete.includes(note.id))
+      current.filter((note) => !notesToDelete.includes(note.id)),
     );
     setSelectedNotes([]);
     setShowDeleteDialog(false);
@@ -763,7 +765,7 @@ function HomePageContent() {
   const handleDeleteNote = useCallback(
     async (noteId: string) => {
       setFilteredNotes((current) =>
-        current.filter((note) => note.id !== noteId)
+        current.filter((note) => note.id !== noteId),
       );
       setNoteToDelete(null);
       setShowDeleteDialog(false);
@@ -774,7 +776,7 @@ function HomePageContent() {
         fetchNotes(); // Re-fetch to restore
       }
     },
-    [batchDeleteNotes, fetchNotes]
+    [batchDeleteNotes, fetchNotes],
   );
 
   const handleMergeNotes = async () => {
@@ -791,13 +793,13 @@ function HomePageContent() {
 
     // Optimistic update
     const notesToMergeDetails = notes.filter((note) =>
-      notesToMergeIds.includes(note.id)
+      notesToMergeIds.includes(note.id),
     );
     const optimisticContent = notesToMergeDetails
       .map((note) => note.content)
       .join("\n\n---\n\n");
     const optimisticTags = Array.from(
-      new Set(notesToMergeDetails.flatMap((note) => note.tags || []))
+      new Set(notesToMergeDetails.flatMap((note) => note.tags || [])),
     );
 
     const tempId = `temp-merged-${Date.now()}`;
@@ -828,8 +830,8 @@ function HomePageContent() {
       // Replace optimistic with real
       setFilteredNotes((current) =>
         current.map((note) =>
-          note.id === tempId ? (mergedNote as NoteWithCategory) : note
-        )
+          note.id === tempId ? (mergedNote as NoteWithCategory) : note,
+        ),
       );
       fetchNotes();
     } else {
@@ -860,7 +862,7 @@ function HomePageContent() {
         }, 100);
       });
     },
-    [router]
+    [router],
   );
 
   if (isLoading) {
@@ -1389,7 +1391,7 @@ function HomePageContent() {
                                   <div className="flex items-center gap-2">
                                     <span className="text-xs">
                                       {new Date(
-                                        note.updatedAt
+                                        note.updatedAt,
                                       ).toLocaleDateString(undefined, {
                                         month: "short",
                                         day: "numeric",
@@ -1425,6 +1427,13 @@ function HomePageContent() {
                             >
                               <Edit className="h-4 w-4 mr-2" />
                               Edit
+                            </ContextMenuItem>
+                            <ContextMenuItem asChild>
+                              <CalendarEventButton
+                                noteId={note.id}
+                                noteContent={note.content}
+                                className="w-full justify-start"
+                              />
                             </ContextMenuItem>
                             <ContextMenuSeparator />
                             <ContextMenuItem

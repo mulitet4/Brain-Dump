@@ -7,7 +7,7 @@ import {
   OfflineCategory,
 } from "@/lib/controllers/offline-db";
 import { syncService, SyncStatus } from "@/lib/controllers/sync-service";
-import { normalizeNoteContent } from "@/lib/controllers/notes";
+import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
 
 interface OfflineNoteWithCategory extends OfflineNote {

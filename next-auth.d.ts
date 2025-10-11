@@ -1,7 +1,7 @@
 // next-auth.d.ts
-import 'next-auth';
+import "next-auth";
 
-declare module 'next-auth' {
+declare module "next-auth" {
   interface User {
     jobTitle?: string;
     accounts: Account[];
@@ -23,7 +23,7 @@ declare module 'next-auth' {
   interface Subscription {
     customerId: ReactNode;
     id: number;
-    lemonSqueezyId: number;
+    billingId: number;
     orderId: number;
     name: string;
     email: string;

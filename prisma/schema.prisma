@@ -14,7 +14,7 @@ generator client {
 // Lemon Squeezy Subscription Model
 model Subscription {
   id                    String    @id @default(uuid())
-  lemonSqueezyId        String    @unique
+  billingId        String    @unique
   orderId               String
   orderItemId           String
   productId             String
@@ -36,7 +36,7 @@ model Subscription {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   
-  @@index([lemonSqueezyId])
+  @@index([billingId])
   @@index([status])
 }
 
@@ -96,11 +96,24 @@ model User {
   imageUrl          String?
   about             String?        @db.Text
   onboardingComplete Boolean       @default(false)
+  aiCredits         Int            @default(25) // New field for AI credits
   accounts          Account[]
   sessions          Session[]
   purchases         Subscription[]
   categories        Category[]
   notes             Note[]
+  aiCreditHistory   AiCreditHistory[]
+}
+
+model AiCreditHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    String // e.g., 'organize-notes', 'generate-tags', 'ai-search'
+  cost      Int
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Category {

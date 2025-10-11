@@ -11,7 +11,9 @@ export default function SettingsLayout({
   return (
     <div className="container mx-auto p-6 max-w-6xl space-y-8">
       <div>
-        <h1 className="text-3xl font-bold">Settings</h1>
+        <h1 className="text-3xl font-bold instrument-serif-regular">
+          Settings
+        </h1>
       </div>
 
       {/* Content */}

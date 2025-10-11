@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     // If tag generation fails, continue with empty tags array
     let tags = [];
     try {
-      tags = await generateNoteTags(content);
+      tags = await generateNoteTags(session.user.id, content);
     } catch (tagError) {
       console.error("AI tag generation failed:", tagError);
       // Continue with empty tags

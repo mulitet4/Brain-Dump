@@ -2,7 +2,7 @@
   "name": "Brain Dump - Digital Brain",
   "short_name": "Brain Dump",
   "description": "Your personal knowledge management system - capture, organize, and find your thoughts instantly",
-  "start_url": "/app",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",
