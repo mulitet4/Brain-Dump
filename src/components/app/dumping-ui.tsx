@@ -7,7 +7,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import { Button } from "@/components/ui/button";
-import { ElegantButton } from "@/components/ui/elegant-button";
+import { ElegantButton } from "@/components/app/elegant-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";

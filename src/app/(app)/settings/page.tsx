@@ -15,7 +15,7 @@ import {
   LogIn,
 } from "lucide-react";
 import { toast } from "sonner";
-import { ElegantButton } from "@/components/ui/elegant-button";
+import { ElegantButton } from "@/components/app/elegant-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {

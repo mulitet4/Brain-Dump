@@ -95,6 +95,7 @@ model User {
   image             String?
   imageUrl          String?
   about             String?        @db.Text
+  phone             String?        @unique // For WhatsApp integration
   onboardingComplete Boolean       @default(false)
   aiCredits         Int            @default(25) // New field for AI credits
   accounts          Account[]
@@ -134,6 +135,7 @@ model Note {
   title      String
   content    String    @db.Text
   tags       String[]  @default([])
+  source     String    @default("web") // "web", "whatsapp", "api"
   userId     String
   categoryId String?
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -144,4 +146,5 @@ model Note {
   @@index([userId])
   @@index([categoryId])
   @@index([tags])
+  @@index([source])
 }
