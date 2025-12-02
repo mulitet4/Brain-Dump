@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { useEditor, EditorContent, BubbleMenu } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -20,7 +21,9 @@ import {
   Heading1,
   Heading2,
   CheckSquare,
+  LayoutGrid,
 } from "lucide-react";
+import styles from "./spacious-ai-button.module.css";
 
 interface EditingNote {
   id: string;
@@ -36,6 +39,8 @@ interface NoteEditorSectionProps {
   onCancel: () => void;
   isSaving: boolean;
   isSearchMode: boolean;
+  isLoggedIn?: boolean;
+  onLoginRequired?: () => void;
 }
 
 /**
@@ -49,7 +54,10 @@ export function NoteEditorSection({
   onCancel,
   isSaving,
   isSearchMode,
+  isLoggedIn = true,
+  onLoginRequired,
 }: NoteEditorSectionProps) {
+  const router = useRouter();
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastContentRef = useRef<string>("");
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -286,226 +294,243 @@ export function NoteEditorSection({
   if (isSearchMode) return null;
 
   return (
-    <div
-      id="note-editor-container"
-      className={`w-full ${
-        isExpanded ? "max-w-4xl min-h-[80vh]" : "max-w-md max-h-[60px]"
-      }`}
-    >
-      <div className="space-y-8">
-        <div id="editor-wrapper" className="relative">
-          {/* Collapsed state buttons - SpaciousAiButton and VoiceRecordButton */}
-          {showSpaciousButton && (
-            <div
-              className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-row items-center justify-center gap-3 rounded-2xl w-full transition-all duration-300 ${
-                isExpanded
-                  ? "opacity-0 pointer-events-none scale-90"
-                  : "opacity-100 pointer-events-auto scale-100"
-              }`}
-            >
-              <div
-                onMouseUp={handleExpandEditor}
-                style={{ position: "relative" }}
-              >
-                <SpaciousAiButton className="!static" />
-              </div>
-              <div style={{ position: "relative" }}>
-                <VoiceRecordButton
-                  onTranscriptionComplete={handleTranscriptionComplete}
-                  disabled={isExpanded}
-                  className="!static"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Editor - always rendered, just styled differently */}
-          <div
-            className={`w-full mx-auto ${
-              isExpanded
-                ? "opacity-100 pointer-events-auto"
-                : "opacity-0 pointer-events-none"
-            }`}
-          >
-            {editor && (
-              <EditorContent editor={editor} className="editor-content" />
-            )}
-          </div>
-
-          {/* Tags Section */}
-          {isExpanded && (
-            <div className="mt-4 px-6">
-              <div className="flex flex-wrap gap-2">
-                {currentTags.map((tag) => (
-                  <Badge key={tag} variant="secondary" className="gap-1">
-                    {tag}
-                    <X
-                      className="h-3 w-3 cursor-pointer"
-                      onClick={() => removeTag(tag)}
-                    />
-                  </Badge>
-                ))}
-              </div>
-              <Input
-                type="text"
-                value={tagInput}
-                onChange={handleTagInputChange}
-                onKeyDown={handleTagInputKeyDown}
-                placeholder="Add tags (comma-separated)"
-                className="mt-2 h-8 bg-transparent border-none focus-visible:ring-0 focus-visible:ring-offset-0 px-0"
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Editor toolbar */}
-      {editor &&
-        isExpanded &&
-        !editor.isDestroyed &&
-        !isSaving &&
-        shouldShowBubbleMenu && (
-          <div>
-            <BubbleMenu
-              key={`bubble-menu-${editingNote?.id || "new"}`}
-              editor={editor}
-              tippyOptions={{
-                duration: 100,
-                placement: "top",
-                offset: [0, 10],
-                hideOnClick: false,
-                interactive: false,
-              }}
-              shouldShow={({ editor }) => {
-                try {
-                  if (
-                    !shouldShowBubbleMenu ||
-                    isSearchMode ||
-                    isSaving ||
-                    !editor ||
-                    editor.isDestroyed ||
-                    !editor.state ||
-                    !editor.view ||
-                    !editor.view.dom ||
-                    !document.contains(editor.view.dom)
-                  )
-                    return false;
-                  return editor.isFocused && !editor.state.selection.empty;
-                } catch (error) {
-                  return false;
-                }
-              }}
-              className="bg-background/95 backdrop-blur-sm border border-border/50 rounded-lg shadow-lg p-1 flex items-center gap-1"
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  editor.chain().focus().toggleHeading({ level: 1 }).run()
-                }
-                className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                  editor.isActive("heading", { level: 1 })
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-accent"
-                }`}
-                title="Heading 1"
-              >
-                <Heading1 className="h-4 w-4" />
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  editor.chain().focus().toggleHeading({ level: 2 }).run()
-                }
-                className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                  editor.isActive("heading", { level: 2 })
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-accent"
-                }`}
-                title="Heading 2"
-              >
-                <Heading2 className="h-4 w-4" />
-              </Button>
-
-              <div className="w-px h-4 bg-border mx-1" />
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => editor.chain().focus().toggleBold().run()}
-                className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                  editor.isActive("bold")
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-accent"
-                }`}
-                title="Bold"
-              >
-                <Bold className="h-4 w-4" />
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => editor.chain().focus().toggleItalic().run()}
-                className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                  editor.isActive("italic")
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-accent"
-                }`}
-                title="Italic"
-              >
-                <Italic className="h-4 w-4" />
-              </Button>
-
-              <div className="w-px h-4 bg-border mx-1" />
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => editor.chain().focus().toggleTaskList().run()}
-                className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                  editor.isActive("taskList")
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-accent"
-                }`}
-                title="Checklist"
-              >
-                <CheckSquare className="h-4 w-4" />
-              </Button>
-            </BubbleMenu>
-          </div>
-        )}
-
-      {/* Save and Cancel buttons */}
+    <>
       <div
-        id="save-button-container"
-        className={`flex justify-center items-center gap-2 mt-4 ${
-          (hasContent || editingNote) && editor && !isSearchMode
-            ? "opacity-100 pointer-events-auto"
-            : "opacity-0 pointer-events-none"
+        id="note-editor-container"
+        className={`w-full ${
+          isExpanded ? "max-w-4xl min-h-[80vh]" : "max-w-md max-h-[60px]"
         }`}
       >
-        <ElegantButton
-          onClick={handleCancel}
-          disabled={isSaving || !editor || isSearchMode}
-        >
-          Cancel?
-        </ElegantButton>
-        <ElegantButton
-          onClick={handleSaveNote}
-          disabled={isSaving || !editor || isSearchMode}
-        >
-          {isSaving ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : (
-            <span className="flex flex-row items-center gap-2">
-              <span>{editingNote ? "Save Changes?" : "Save?"}</span>
-            </span>
+        <div className="space-y-8">
+          <div id="editor-wrapper" className="relative">
+            {/* Collapsed state buttons - Whiteboard, SpaciousAiButton and VoiceRecordButton */}
+            {showSpaciousButton && (
+              <div
+                className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-row items-center justify-center gap-3 rounded-2xl w-full transition-all duration-300 ${
+                  isExpanded
+                    ? "opacity-0 pointer-events-none scale-90"
+                    : "opacity-100 pointer-events-auto scale-100"
+                }`}
+              >
+                {/* Whiteboard Button */}
+                <div style={{ position: "relative" }}>
+                  <div
+                    onClick={() => router.push("/whiteboard")}
+                    className={`${styles.button} ${styles.flexContainer} !static cursor-pointer`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Open whiteboard"
+                  >
+                    <LayoutGrid className="h-5 w-5" />
+                  </div>
+                </div>
+
+                <div
+                  onMouseUp={handleExpandEditor}
+                  style={{ position: "relative" }}
+                >
+                  <SpaciousAiButton className="!static" />
+                </div>
+                <div style={{ position: "relative" }}>
+                  <VoiceRecordButton
+                    onTranscriptionComplete={handleTranscriptionComplete}
+                    disabled={isExpanded}
+                    className="!static"
+                    isLoggedIn={isLoggedIn}
+                    onLoginRequired={onLoginRequired}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Editor - always rendered, just styled differently */}
+            <div
+              className={`w-full mx-auto ${
+                isExpanded
+                  ? "opacity-100 pointer-events-auto"
+                  : "opacity-0 pointer-events-none"
+              }`}
+            >
+              {editor && (
+                <EditorContent editor={editor} className="editor-content" />
+              )}
+            </div>
+
+            {/* Tags Section */}
+            {isExpanded && (
+              <div className="mt-4 px-6">
+                <div className="flex flex-wrap gap-2">
+                  {currentTags.map((tag) => (
+                    <Badge key={tag} variant="secondary" className="gap-1">
+                      {tag}
+                      <X
+                        className="h-3 w-3 cursor-pointer"
+                        onClick={() => removeTag(tag)}
+                      />
+                    </Badge>
+                  ))}
+                </div>
+                <Input
+                  type="text"
+                  value={tagInput}
+                  onChange={handleTagInputChange}
+                  onKeyDown={handleTagInputKeyDown}
+                  placeholder="Add tags (comma-separated)"
+                  className="mt-2 h-8 bg-transparent border-none focus-visible:ring-0 focus-visible:ring-offset-0 px-0"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Editor toolbar */}
+        {editor &&
+          isExpanded &&
+          !editor.isDestroyed &&
+          !isSaving &&
+          shouldShowBubbleMenu && (
+            <div>
+              <BubbleMenu
+                key={`bubble-menu-${editingNote?.id || "new"}`}
+                editor={editor}
+                tippyOptions={{
+                  duration: 100,
+                  placement: "top",
+                  offset: [0, 10],
+                  hideOnClick: false,
+                  interactive: false,
+                }}
+                shouldShow={({ editor }) => {
+                  try {
+                    if (
+                      !shouldShowBubbleMenu ||
+                      isSearchMode ||
+                      isSaving ||
+                      !editor ||
+                      editor.isDestroyed ||
+                      !editor.state ||
+                      !editor.view ||
+                      !editor.view.dom ||
+                      !document.contains(editor.view.dom)
+                    )
+                      return false;
+                    return editor.isFocused && !editor.state.selection.empty;
+                  } catch (error) {
+                    return false;
+                  }
+                }}
+                className="bg-background/95 backdrop-blur-sm border border-border/50 rounded-lg shadow-lg p-1 flex items-center gap-1"
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    editor.chain().focus().toggleHeading({ level: 1 }).run()
+                  }
+                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
+                    editor.isActive("heading", { level: 1 })
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-accent"
+                  }`}
+                  title="Heading 1"
+                >
+                  <Heading1 className="h-4 w-4" />
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    editor.chain().focus().toggleHeading({ level: 2 }).run()
+                  }
+                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
+                    editor.isActive("heading", { level: 2 })
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-accent"
+                  }`}
+                  title="Heading 2"
+                >
+                  <Heading2 className="h-4 w-4" />
+                </Button>
+
+                <div className="w-px h-4 bg-border mx-1" />
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => editor.chain().focus().toggleBold().run()}
+                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
+                    editor.isActive("bold")
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-accent"
+                  }`}
+                  title="Bold"
+                >
+                  <Bold className="h-4 w-4" />
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => editor.chain().focus().toggleItalic().run()}
+                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
+                    editor.isActive("italic")
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-accent"
+                  }`}
+                  title="Italic"
+                >
+                  <Italic className="h-4 w-4" />
+                </Button>
+
+                <div className="w-px h-4 bg-border mx-1" />
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => editor.chain().focus().toggleTaskList().run()}
+                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
+                    editor.isActive("taskList")
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-accent"
+                  }`}
+                  title="Checklist"
+                >
+                  <CheckSquare className="h-4 w-4" />
+                </Button>
+              </BubbleMenu>
+            </div>
           )}
-        </ElegantButton>
+
+        {/* Save and Cancel buttons */}
+        <div
+          id="save-button-container"
+          className={`flex justify-center items-center gap-2 mt-4 ${
+            (hasContent || editingNote) && editor && !isSearchMode
+              ? "opacity-100 pointer-events-auto"
+              : "opacity-0 pointer-events-none"
+          }`}
+        >
+          <ElegantButton
+            onClick={handleCancel}
+            disabled={isSaving || !editor || isSearchMode}
+          >
+            Cancel?
+          </ElegantButton>
+          <ElegantButton
+            onClick={handleSaveNote}
+            disabled={isSaving || !editor || isSearchMode}
+          >
+            {isSaving ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <span className="flex flex-row items-center gap-2">
+                <span>{editingNote ? "Save Changes?" : "Save?"}</span>
+              </span>
+            )}
+          </ElegantButton>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -19,6 +19,8 @@ interface VoiceRecordButtonProps {
   onTranscriptionComplete: (text: string) => void;
   className?: string;
   disabled?: boolean;
+  isLoggedIn?: boolean;
+  onLoginRequired?: () => void;
 }
 
 interface AudioPreview {
@@ -34,6 +36,8 @@ export function VoiceRecordButton({
   onTranscriptionComplete,
   className = "",
   disabled = false,
+  isLoggedIn = true,
+  onLoginRequired,
 }: VoiceRecordButtonProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -53,6 +57,12 @@ export function VoiceRecordButton({
    * Start recording audio from the microphone
    */
   const startRecording = useCallback(async () => {
+    // Check if user is logged in before starting recording
+    if (!isLoggedIn) {
+      onLoginRequired?.();
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -107,7 +117,7 @@ export function VoiceRecordButton({
         description: "Please allow microphone access to record audio",
       });
     }
-  }, []);
+  }, [isLoggedIn, onLoginRequired]);
 
   /**
    * Stop recording and show preview

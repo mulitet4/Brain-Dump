@@ -103,6 +103,7 @@ model User {
   purchases         Subscription[]
   categories        Category[]
   notes             Note[]
+  whiteboards       Whiteboard[]
   aiCreditHistory   AiCreditHistory[]
 }
 
@@ -118,13 +119,14 @@ model AiCreditHistory {
 }
 
 model Category {
-  id          String   @id @default(uuid())
+  id          String       @id @default(uuid())
   name        String
   userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   notes       Note[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  whiteboards Whiteboard[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   @@unique([name, userId])
   @@index([userId])
@@ -147,4 +149,62 @@ model Note {
   @@index([categoryId])
   @@index([tags])
   @@index([source])
+}
+
+// Whiteboard Model - Stores overall whiteboard metadata
+model Whiteboard {
+  id            String           @id @default(uuid())
+  title         String           @default("Untitled Whiteboard")
+  thumbnail     String?          @db.Text  // Base64 preview image or URL
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId    String?
+  category      Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  tags          String[]         @default([])
+  source        String           @default("web") // "web", "mobile", "api"
+  isArchived    Boolean          @default(false)
+  
+  // Canvas settings
+  gridEnabled   Boolean          @default(true)
+  canvasOffsetX Float            @default(0)
+  canvasOffsetY Float            @default(0)
+  
+  // Relations
+  items         WhiteboardItem[]
+  
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([categoryId])
+  @@index([tags])
+}
+
+// WhiteboardItem Model - Individual notes/elements on the whiteboard
+model WhiteboardItem {
+  id           String     @id @default(uuid())
+  whiteboardId String
+  whiteboard   Whiteboard @relation(fields: [whiteboardId], references: [id], onDelete: Cascade)
+  
+  // Item type for future extensibility (note, shape, image, drawing, etc.)
+  type         String     @default("note") // "note", "shape", "image", "drawing", "connector"
+  
+  // Position and dimensions
+  x            Float
+  y            Float
+  width        Float
+  height       Float
+  zIndex       Int        @default(1)
+  rotation     Float      @default(0) // For future rotation support
+  
+  // Content - rich text HTML for notes, or JSON for other types
+  content      String     @db.Text
+  
+  // Styling (optional JSON overrides)
+  style        Json?      // { backgroundColor: "...", borderColor: "...", opacity: 1 }
+  
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([whiteboardId])
 }

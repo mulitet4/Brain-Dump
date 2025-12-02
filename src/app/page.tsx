@@ -599,6 +599,8 @@ function HomePageContent() {
             onCancel={handleCancel}
             isSaving={isSaving}
             isSearchMode={isSearchMode}
+            isLoggedIn={!!session}
+            onLoginRequired={() => setShowLoginPrompt(true)}
           />
 
           {/* Notes Grid (Search Results) */}
