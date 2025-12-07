@@ -2,12 +2,15 @@ import { generateText } from "ai";
 import { openai } from "@ai-sdk/openai";
 import { google } from "@ai-sdk/google";
 import prisma from "./prisma";
+import { consumeAiCreditsFromTracker, hasAiCreditsRemaining } from "./usage";
 
 /**
  * Checks if a user has enough AI credits and deducts them.
+ * Uses the new UsageTracker system for tier-based limits.
+ *
  * @param userId The ID of the user.
- * @param cost The number of credits to deduct (default: 1).
  * @param action A description of the action that consumes the credits.
+ * @param cost The number of credits to deduct (default: 1).
  * @throws An error if the user has insufficient credits.
  */
 async function consumeAiCredits(
@@ -15,29 +18,23 @@ async function consumeAiCredits(
   action: string,
   cost: number = 1
 ) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { aiCredits: true },
-  });
+  // Use the new usage tracker system
+  await consumeAiCreditsFromTracker(userId, cost, action);
+}
 
-  if (!user || user.aiCredits < cost) {
-    throw new Error("Insufficient AI credits.");
-  }
-
-  // Use a transaction to decrement credits and log the history simultaneously
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: userId },
-      data: { aiCredits: { decrement: cost } },
-    }),
-    prisma.aiCreditHistory.create({
-      data: {
-        userId,
-        action,
-        cost,
-      },
-    }),
-  ]);
+/**
+ * Checks if a user has enough AI credits without consuming them.
+ * Useful for pre-validation before starting expensive operations.
+ *
+ * @param userId The ID of the user.
+ * @param cost The number of credits needed (default: 1).
+ * @returns True if the user has enough credits.
+ */
+export async function checkAiCreditsAvailable(
+  userId: string,
+  cost: number = 1
+): Promise<boolean> {
+  return hasAiCreditsRemaining(userId, cost);
 }
 
 /**

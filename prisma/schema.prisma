@@ -10,34 +10,64 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// User Tier Enum
+enum UserTier {
+  FREE
+  PRO
+}
 
-// Lemon Squeezy Subscription Model
+// Dodo Payments Subscription Model
 model Subscription {
   id                    String    @id @default(uuid())
-  billingId        String    @unique
-  orderId               String
-  orderItemId           String
-  productId             String
-  variantId             String
+  
+  // Dodo Payments identifiers
+  dodoSubscriptionId    String    @unique  // Dodo Payments subscription ID
+  dodoCustomerId        String              // Dodo Payments customer ID
+  dodoProductId         String              // Product ID in Dodo Payments
+  
+  // Subscription details
   productName           String
-  variantName           String
-  userName              String
-  userEmail             String
-  status                String    // on_trial, active, paused, past_due, unpaid, cancelled, expired
-  statusFormatted       String
+  status                String    // active, on_hold, cancelled, expired, pending
+  
+  // Billing dates
   trialEndsAt           DateTime?
-  billingAnchor         Int?
-  renewsAt              DateTime?
-  endsAt                DateTime?
-  customerId            String
-  storeId               String
+  currentPeriodStart    DateTime?
+  currentPeriodEnd      DateTime?
+  cancelledAt           DateTime?
+  
+  // User relation
   userId                String    @unique
-  user                  User      @relation(fields: [userId], references: [id])
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   
-  @@index([billingId])
+  @@index([dodoSubscriptionId])
   @@index([status])
+}
+
+// Usage Tracking Model - Tracks speech and AI usage separately
+model UsageTracker {
+  id                    String    @id @default(uuid())
+  userId                String    @unique
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Speech transcription usage (in seconds)
+  speechSecondsUsed     Int       @default(0)
+  speechSecondsLimit    Int       @default(300)  // 5 minutes for free tier
+  
+  // AI credits usage (separate from speech)
+  aiCreditsUsed         Int       @default(0)
+  aiCreditsLimit        Int       @default(25)   // 25 credits for free tier
+  
+  // Billing period for usage reset
+  billingPeriodStart    DateTime  @default(now())
+  billingPeriodEnd      DateTime?
+  
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  
+  @@index([userId])
 }
 
 model WebhookEvent {
@@ -47,6 +77,9 @@ model WebhookEvent {
   processed       Boolean  @default(false)
   body            Json
   processingError String?
+  
+  // Idempotency key to prevent duplicate processing
+  webhookId       String?  @unique
 }
 
 // NextAuth.js Models
@@ -88,23 +121,31 @@ model VerificationToken {
 }
 
 model User {
-  id                String         @id @default(uuid())
-  name              String?
-  email             String         @unique
-  emailVerified     DateTime?
-  image             String?
-  imageUrl          String?
-  about             String?        @db.Text
-  phone             String?        @unique // For WhatsApp integration
-  onboardingComplete Boolean       @default(false)
-  aiCredits         Int            @default(25) // New field for AI credits
-  accounts          Account[]
-  sessions          Session[]
-  purchases         Subscription[]
-  categories        Category[]
-  notes             Note[]
-  whiteboards       Whiteboard[]
-  aiCreditHistory   AiCreditHistory[]
+  id                 String          @id @default(uuid())
+  name               String?
+  email              String          @unique
+  emailVerified      DateTime?
+  image              String?
+  imageUrl           String?
+  about              String?         @db.Text
+  phone              String?         @unique // For WhatsApp integration
+  onboardingComplete Boolean         @default(false)
+  
+  // User tier (FREE or PRO)
+  tier               UserTier        @default(FREE)
+  
+  // Legacy AI credits field (deprecated, use UsageTracker instead)
+  aiCredits          Int             @default(25)
+  
+  // Relations
+  accounts           Account[]
+  sessions           Session[]
+  subscription       Subscription?
+  usageTracker       UsageTracker?
+  categories         Category[]
+  notes              Note[]
+  whiteboards        Whiteboard[]
+  aiCreditHistory    AiCreditHistory[]
 }
 
 model AiCreditHistory {
@@ -138,6 +179,7 @@ model Note {
   content    String    @db.Text
   tags       String[]  @default([])
   source     String    @default("web") // "web", "whatsapp", "api"
+  audioUrl   String?   // Optional URL to stored audio recording
   userId     String
   categoryId String?
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)

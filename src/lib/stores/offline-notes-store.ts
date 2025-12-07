@@ -76,8 +76,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           });
         }
 
-        // Initial data fetch
-        await get().fetchNotes(false);
+        // Initial data fetch - force cloud sync for authenticated users
+        // The fetchNotes method will use cloud-first when authenticated and online
+        await get().fetchNotes(true);
       },
 
       fetchNotes: async (force = false) => {
@@ -86,18 +87,68 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         set({ isLoading: true, error: null });
 
         try {
-          // Get user ID
+          // Get user ID - check if it's a real authenticated user (not guest)
           const userId =
             typeof window !== "undefined"
               ? sessionStorage.getItem("userId") ||
                 localStorage.getItem("userId")
               : null;
 
+          const guestId =
+            typeof window !== "undefined"
+              ? localStorage.getItem("guestUserId")
+              : null;
+
           if (!userId) {
             throw new Error("User ID is required");
           }
 
-          // Get notes from offline DB (offline-first approach)
+          const isAuthenticated =
+            userId && userId !== guestId && !userId.startsWith("guest-");
+          const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+
+          // CLOUD-FIRST: When authenticated and online, always fetch from cloud first
+          if (isAuthenticated && isOnline) {
+            try {
+              const result = await syncService.fetchFromCloudFirst(userId);
+
+              if (result) {
+                // Add categories to notes
+                const notesWithCategories = await Promise.all(
+                  result.notes.map(async (note) => {
+                    let category;
+                    if (note.categoryId) {
+                      category = await offlineDB.getCategory(note.categoryId);
+                    }
+                    return { ...note, category };
+                  })
+                );
+
+                set({
+                  notes: notesWithCategories,
+                  isLoading: false,
+                  lastFetched: Date.now(),
+                });
+
+                // Notify about conflicts if any
+                if (result.conflicts && result.conflicts.length > 0) {
+                  toast.info(
+                    `${result.conflicts.length} conflict(s) detected. Check notes starting with [Conflict].`
+                  );
+                }
+
+                return;
+              }
+            } catch (cloudError) {
+              console.warn(
+                "Cloud-first fetch failed, falling back to offline:",
+                cloudError
+              );
+              // Fall through to offline-first below
+            }
+          }
+
+          // OFFLINE-FIRST: Fallback for guests, offline, or when cloud fetch fails
           const offlineNotes = await offlineDB.getNotes(userId);
 
           // Add categories to notes
@@ -122,8 +173,8 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             lastFetched: Date.now(),
           });
 
-          // Try to sync with server if online (background operation)
-          if (navigator.onLine && force) {
+          // Try to sync with server if online (background operation for authenticated users)
+          if (isOnline && isAuthenticated && force) {
             try {
               await syncService.triggerSync();
             } catch (syncError) {

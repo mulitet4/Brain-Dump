@@ -422,8 +422,11 @@ export function Whiteboard({
       if (!isCanvasOrContainer || e.shiftKey) return;
 
       const rect = canvasRef.current!.getBoundingClientRect();
+      // Account for pt-14 (56px) padding on the canvas element
+      // The notes container starts 56px below the canvas top
+      const TOOLBAR_HEIGHT = 56;
       const x = e.clientX - rect.left - canvasOffset.x;
-      const y = e.clientY - rect.top - canvasOffset.y - 56; // Account for toolbar
+      const y = e.clientY - rect.top - canvasOffset.y - TOOLBAR_HEIGHT;
 
       setIsSelecting(true);
       setSelectionRect({
@@ -446,8 +449,10 @@ export function Whiteboard({
       if (!canvasRef.current) return;
 
       const rect = canvasRef.current.getBoundingClientRect();
+      // Account for pt-14 (56px) padding on the canvas element
+      const TOOLBAR_HEIGHT = 56;
       const currentX = e.clientX - rect.left - canvasOffset.x;
-      const currentY = e.clientY - rect.top - canvasOffset.y - 56; // Account for toolbar
+      const currentY = e.clientY - rect.top - canvasOffset.y - TOOLBAR_HEIGHT;
 
       // Calculate rectangle that handles dragging in any direction
       const x = Math.min(currentX, selectionRect.startX);
@@ -641,19 +646,6 @@ export function Whiteboard({
           handleSelectionStart(e);
         }}
       >
-        {/* Selection rectangle for drag-to-create */}
-        {isSelecting && selectionRect && (
-          <div
-            className="absolute border-2 border-dashed border-muted-foreground/50 bg-muted/30 pointer-events-none z-[9999]"
-            style={{
-              left: selectionRect.x + canvasOffset.x,
-              top: selectionRect.y + canvasOffset.y,
-              width: selectionRect.width,
-              height: selectionRect.height,
-            }}
-          />
-        )}
-
         {/* Notes container with pan offset */}
         <div
           className="whiteboard-container relative w-full h-full"
@@ -661,6 +653,19 @@ export function Whiteboard({
             transform: `translate(${canvasOffset.x}px, ${canvasOffset.y}px)`,
           }}
         >
+          {/* Selection rectangle for drag-to-create - inside notes container for correct positioning */}
+          {isSelecting && selectionRect && (
+            <div
+              className="absolute border-2 border-dashed border-muted-foreground/50 bg-muted/30 pointer-events-none z-[9999]"
+              style={{
+                left: selectionRect.x,
+                top: selectionRect.y,
+                width: selectionRect.width,
+                height: selectionRect.height,
+              }}
+            />
+          )}
+
           <AnimatePresence>
             {notes.map((note) => (
               <NoteEditor

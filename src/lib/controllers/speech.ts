@@ -11,11 +11,17 @@
  * Configure via environment variables:
  * - SPEECH_PROVIDER: "groq" (default), "openai", "deepgram", "assemblyai"
  * - SPEECH_MODEL: Model ID (optional, uses sensible defaults)
+ *
+ * Usage Tracking:
+ * - Speech transcription uses separate tracking from AI credits
+ * - Measured in seconds of audio transcribed
+ * - Free tier: 5 minutes/month, Pro tier: 5 hours/month
  */
 
 import { experimental_transcribe as transcribe } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createGroq } from "@ai-sdk/groq";
+import { consumeSpeechSeconds, hasSpeechSecondsRemaining } from "./usage";
 
 /**
  * Supported speech-to-text providers
@@ -48,6 +54,8 @@ export interface TranscriptionOptions {
   language?: string;
   /** Prompt to guide the transcription */
   prompt?: string;
+  /** User ID for usage tracking (required for tracked transcription) */
+  userId?: string;
 }
 
 /**
@@ -113,22 +121,24 @@ async function getTranscriptionModel(provider: SpeechProvider) {
 
 /**
  * Transcribes audio using the configured speech-to-text provider
+ * Includes usage tracking when userId is provided.
  *
  * @param audioData - Audio data as Buffer, Uint8Array, ArrayBuffer, or base64 string
- * @param options - Transcription options
+ * @param options - Transcription options (including userId for tracking)
  * @param provider - Override the default provider
  * @returns Transcription result
  *
  * @example
  * ```ts
+ * // Without usage tracking (for internal/system use)
  * const result = await transcribeAudio(audioBuffer);
  * console.log(result.text);
  * ```
  *
  * @example
  * ```ts
- * // Use a specific provider
- * const result = await transcribeAudio(audioBuffer, { language: 'en' }, 'groq');
+ * // With usage tracking (for user-facing features)
+ * const result = await transcribeAudio(audioBuffer, { userId: 'user-123' }, 'groq');
  * ```
  */
 export async function transcribeAudio(
@@ -136,6 +146,20 @@ export async function transcribeAudio(
   options: TranscriptionOptions = {},
   provider: SpeechProvider = DEFAULT_PROVIDER
 ): Promise<TranscriptionResult> {
+  const { userId, ...transcriptionOptions } = options;
+
+  // If userId is provided, check if user has remaining speech seconds
+  if (userId) {
+    // Estimate audio duration (we'll track actual duration after transcription)
+    // This is a pre-check to fail fast if user is at limit
+    const hasRemaining = await hasSpeechSecondsRemaining(userId, 1);
+    if (!hasRemaining) {
+      throw new Error(
+        "Insufficient speech transcription minutes. Please upgrade to Pro for more."
+      );
+    }
+  }
+
   const model = await getTranscriptionModel(provider);
 
   // Convert to appropriate format
@@ -156,15 +180,25 @@ export async function transcribeAudio(
     audio,
     providerOptions: {
       openai: {
-        language: options.language,
-        prompt: options.prompt,
+        language: transcriptionOptions.language,
+        prompt: transcriptionOptions.prompt,
       },
       groq: {
-        language: options.language,
-        prompt: options.prompt,
+        language: transcriptionOptions.language,
+        prompt: transcriptionOptions.prompt,
       },
     },
   });
+
+  // Track usage if userId is provided and we have duration info
+  if (userId && result.durationInSeconds) {
+    try {
+      await consumeSpeechSeconds(userId, result.durationInSeconds);
+    } catch (error) {
+      // Log the error but don't fail the transcription since it already succeeded
+      console.error("Failed to track speech usage:", error);
+    }
+  }
 
   return {
     text: result.text,
@@ -176,6 +210,20 @@ export async function transcribeAudio(
       endSecond: seg.endSecond,
     })),
   };
+}
+
+/**
+ * Checks if a user has speech transcription minutes remaining
+ *
+ * @param userId - The user ID to check
+ * @param secondsNeeded - Estimated seconds needed (default: 60 for 1 minute)
+ * @returns True if user has enough remaining
+ */
+export async function checkSpeechSecondsAvailable(
+  userId: string,
+  secondsNeeded: number = 60
+): Promise<boolean> {
+  return hasSpeechSecondsRemaining(userId, secondsNeeded);
 }
 
 /**

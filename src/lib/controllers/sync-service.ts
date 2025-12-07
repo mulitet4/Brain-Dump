@@ -480,6 +480,211 @@ export class SyncService {
     }
   }
 
+  /**
+   * Cloud-first fetch: Fetches notes from cloud, syncs pending local changes,
+   * and properly handles conflicts with cloud as the source of truth.
+   * This should be called when a logged-in user loads or refreshes the page.
+   *
+   * Strategy:
+   * 1. First, push any pending local changes to cloud (so they don't get lost)
+   * 2. Fetch all notes from cloud
+   * 3. Replace local DB with cloud data, preserving any unsynced local notes
+   * 4. For conflicts: cloud wins, but local changes are saved as a new "conflict" note
+   */
+  public async fetchFromCloudFirst(userId: string): Promise<{
+    notes: any[];
+    categories: any[];
+    conflicts: any[];
+  }> {
+    if (!this.isOnline || !offlineDB) {
+      // Fallback to local data when offline
+      const localNotes = (await offlineDB?.getNotes(userId)) || [];
+      const localCategories = (await offlineDB?.getCategories(userId)) || [];
+      return { notes: localNotes, categories: localCategories, conflicts: [] };
+    }
+
+    const conflicts: any[] = [];
+
+    try {
+      // Step 1: Get all pending local changes BEFORE fetching from cloud
+      const pendingNotes = await offlineDB.notes
+        .where("userId")
+        .equals(userId)
+        .and(
+          (note: OfflineNote) =>
+            note.syncStatus === "pending" && !note.deletedAt
+        )
+        .toArray();
+
+      const pendingDeletes = await offlineDB.notes
+        .where("userId")
+        .equals(userId)
+        .and(
+          (note: OfflineNote) =>
+            note.syncStatus === "pending" && !!note.deletedAt
+        )
+        .toArray();
+
+      // Step 2: Try to push pending changes to cloud first
+      for (const note of pendingNotes) {
+        try {
+          // Check if note exists on server
+          const checkResponse = await fetch(`/api/notes/${note.id}`);
+
+          if (checkResponse.ok) {
+            // Note exists, update it
+            await this.updateNoteOnServer(note.id, {
+              title: note.title,
+              content: note.content,
+              categoryId: note.categoryId,
+              tags: note.tags,
+            });
+          } else if (checkResponse.status === 404) {
+            // Note doesn't exist, create it
+            await this.createNoteOnServer(note);
+          }
+
+          // Mark as synced locally
+          await offlineDB.notes.update(note.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
+        } catch (error) {
+          console.warn(`Failed to sync pending note ${note.id}:`, error);
+          // Keep as pending, will try again later
+        }
+      }
+
+      // Push pending deletes
+      for (const note of pendingDeletes) {
+        try {
+          await this.deleteNoteOnServer(note.id);
+          await offlineDB.notes.delete(note.id);
+        } catch (error) {
+          console.warn(`Failed to sync delete for note ${note.id}:`, error);
+        }
+      }
+
+      // Step 3: Fetch fresh data from cloud
+      const [serverNotes, serverCategories] = await Promise.all([
+        this.fetchNotesFromServer(),
+        this.fetchCategoriesFromServer(),
+      ]);
+
+      // Step 4: Get current local notes to check for conflicts
+      const localNotes = await offlineDB.getNotes(userId);
+      const serverNoteIds = new Set(serverNotes.map((n: any) => n.id));
+
+      // Step 5: Handle notes that exist locally but not on server
+      // These could be: (a) created offline and not synced, or (b) deleted on another device
+      for (const localNote of localNotes) {
+        if (!serverNoteIds.has(localNote.id)) {
+          if (localNote.syncStatus === "pending") {
+            // Locally created note that hasn't been synced yet - keep it
+            // It will be synced on the next sync cycle
+            continue;
+          } else if (localNote.syncStatus === "synced") {
+            // Was synced before but now missing from server = deleted elsewhere
+            // Soft delete locally to keep in sync
+            await offlineDB.notes.delete(localNote.id);
+          }
+        }
+      }
+
+      // Step 6: Update local DB with server data (cloud is source of truth)
+      for (const serverNote of serverNotes) {
+        const localNote = await offlineDB.getNote(serverNote.id);
+
+        if (!localNote) {
+          // New note from server - add it
+          await offlineDB.notes.add({
+            ...serverNote,
+            userId,
+            categoryId: serverNote.categoryId || undefined,
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+            serverVersion: 1,
+          });
+        } else {
+          // Note exists locally - check for conflicts
+          if (localNote.syncStatus === "pending") {
+            // Local has pending changes - potential conflict
+            const serverUpdated = new Date(serverNote.updatedAt);
+            const localUpdated = new Date(localNote.updatedAt);
+
+            if (serverUpdated > localUpdated) {
+              // Server is newer - check if content differs
+              if (localNote.content !== serverNote.content) {
+                // Real conflict - save local as conflict copy
+                const conflictNote = {
+                  ...localNote,
+                  id: `conflict-${localNote.id}-${Date.now()}`,
+                  title: `[Conflict] ${localNote.title}`,
+                  syncStatus: "conflict" as const,
+                  deletedAt: undefined,
+                };
+                await offlineDB.notes.add(conflictNote);
+                conflicts.push(conflictNote);
+              }
+            } else {
+              // Local is newer - keep local, push to server later
+              continue;
+            }
+          }
+
+          // Update local with server data
+          await offlineDB.notes.update(serverNote.id, {
+            ...serverNote,
+            userId,
+            categoryId: serverNote.categoryId || undefined,
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
+        }
+      }
+
+      // Step 7: Update categories similarly
+      for (const serverCategory of serverCategories) {
+        const localCategory = await offlineDB.getCategory(serverCategory.id);
+
+        if (!localCategory) {
+          await offlineDB.categories.add({
+            ...serverCategory,
+            userId,
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+            serverVersion: 1,
+          });
+        } else {
+          await offlineDB.categories.update(serverCategory.id, {
+            ...serverCategory,
+            userId,
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
+        }
+      }
+
+      // Step 8: Get final merged data
+      const finalNotes = await offlineDB.getNotes(userId);
+      const finalCategories = await offlineDB.getCategories(userId);
+
+      await offlineDB.setSyncMeta("lastSyncTime", new Date().toISOString());
+
+      return {
+        notes: finalNotes,
+        categories: finalCategories,
+        conflicts,
+      };
+    } catch (error) {
+      console.error("Cloud-first fetch failed:", error);
+      // Fallback to local data
+      const localNotes = await offlineDB.getNotes(userId);
+      const localCategories = await offlineDB.getCategories(userId);
+      return { notes: localNotes, categories: localCategories, conflicts: [] };
+    }
+  }
+
   public async clearSyncErrors() {
     if (!offlineDB) return;
 
@@ -523,6 +728,13 @@ export const syncService = {
   pullFromServer: async (userId: string) => {
     if (typeof window === "undefined" || !syncServiceInstance) return;
     return syncServiceInstance.pullFromServer(userId);
+  },
+
+  fetchFromCloudFirst: async (userId: string) => {
+    if (typeof window === "undefined" || !syncServiceInstance) {
+      return { notes: [], categories: [], conflicts: [] };
+    }
+    return syncServiceInstance.fetchFromCloudFirst(userId);
   },
 
   clearSyncErrors: async () => {

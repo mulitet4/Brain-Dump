@@ -13,6 +13,10 @@ import {
   DoorOpen,
   Save,
   LogIn,
+  Mic,
+  Sparkles,
+  Crown,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ElegantButton } from "@/components/app/elegant-button";
@@ -29,32 +33,37 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { getInitials } from "@/lib/utils";
 
-const SUBSCRIPTION_PRICE = "10"; // Example price
+const SUBSCRIPTION_PRICE = "8"; // $8/month for Pro
 const SUBSCRIPTION_CURRENCY = "USD";
-
-// Declare Lemon.js global
-declare global {
-  interface Window {
-    LemonSqueezy: {
-      Url: {
-        Open: (url: string) => void;
-      };
-    };
-  }
-}
 
 interface Subscription {
   id: string;
-  billingId: string;
+  dodoSubscriptionId: string;
   productName: string;
-  variantName: string;
   status: string;
-  statusFormatted: string;
-  renewsAt: string | null;
-  endsAt: string | null;
+  currentPeriodEnd: string | null;
+  cancelledAt: string | null;
   trialEndsAt: string | null;
-  userName: string;
-  userEmail: string;
+}
+
+interface UsageData {
+  tier: "FREE" | "PRO";
+  speech: {
+    used: number;
+    limit: number;
+    remaining: number;
+    percentUsed: number;
+  };
+  ai: {
+    used: number;
+    limit: number;
+    remaining: number;
+    percentUsed: number;
+  };
+  billingPeriod: {
+    start: string;
+    end: string | null;
+  };
 }
 
 export default function SettingsPage() {
@@ -64,8 +73,11 @@ export default function SettingsPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [usage, setUsage] = useState<UsageData | null>(null);
   const [billingLoading, setBillingLoading] = useState(true);
+  const [usageLoading, setUsageLoading] = useState(true);
   const [creatingCheckout, setCreatingCheckout] = useState(false);
+  const [openingPortal, setOpeningPortal] = useState(false);
   const [isGoogleConnected, setIsGoogleConnected] = useState(false);
   const [hasCalendarAccess, setHasCalendarAccess] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(true);
@@ -78,9 +90,18 @@ export default function SettingsPage() {
   }, [session?.user?.name]);
 
   useEffect(() => {
-    // Check for URL parameters from OAuth callback
+    // Check for URL parameters from OAuth callback or subscription
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get("calendar_connected") === "true") {
+
+    if (urlParams.get("subscription") === "success") {
+      toast.success("Subscription activated successfully! Welcome to Pro.");
+      // Refresh data
+      fetchSubscription();
+      fetchUsage();
+      // Clean up URL
+      const newUrl = window.location.pathname;
+      window.history.replaceState({}, document.title, newUrl);
+    } else if (urlParams.get("calendar_connected") === "true") {
       toast.success("Google Calendar access granted successfully!");
       // Refresh the status to get updated permissions
       (async () => {
@@ -109,20 +130,10 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    // Only load Lemon.js and fetch subscription if user is authenticated
     if (session) {
-      // Load Lemon.js script
-      const script = document.createElement("script");
-      script.src = "https://app.lemonsqueezy.com/js/lemon.js";
-      script.defer = true;
-      document.head.appendChild(script);
-
       fetchSubscription();
+      fetchUsage();
       fetchGoogleIntegrationStatus();
-
-      return () => {
-        document.head.removeChild(script);
-      };
     }
   }, [session]);
 
@@ -140,30 +151,57 @@ export default function SettingsPage() {
     }
   };
 
+  const fetchUsage = async () => {
+    try {
+      const response = await fetch("/api/usage");
+      if (response.ok) {
+        const data = await response.json();
+        setUsage(data);
+      }
+    } catch (error) {
+      console.error("Error fetching usage:", error);
+    } finally {
+      setUsageLoading(false);
+    }
+  };
+
   const createCheckout = async () => {
     setCreatingCheckout(true);
     try {
-      const response = await fetch("/api/subscriptions", {
+      const response = await fetch("/api/payments/checkout", {
         method: "POST",
       });
 
       if (response.ok) {
         const { checkoutUrl } = await response.json();
-
-        // Open checkout overlay
-        if (window.LemonSqueezy?.Url?.Open) {
-          window.LemonSqueezy.Url.Open(checkoutUrl);
-        } else {
-          // Fallback to opening in new tab
-          window.open(checkoutUrl, "_blank");
-        }
+        // Redirect to Dodo Payments checkout
+        window.location.href = checkoutUrl;
       } else {
-        console.error("Failed to create checkout");
+        toast.error("Failed to create checkout session");
       }
     } catch (error) {
       console.error("Error creating checkout:", error);
+      toast.error("An error occurred while creating checkout");
     } finally {
       setCreatingCheckout(false);
+    }
+  };
+
+  const openCustomerPortal = async () => {
+    setOpeningPortal(true);
+    try {
+      const response = await fetch("/api/payments/portal");
+      if (response.ok) {
+        const { portalUrl } = await response.json();
+        window.location.href = portalUrl;
+      } else {
+        toast.error("Failed to open customer portal");
+      }
+    } catch (error) {
+      console.error("Error opening portal:", error);
+      toast.error("An error occurred");
+    } finally {
+      setOpeningPortal(false);
     }
   };
 
@@ -225,22 +263,17 @@ export default function SettingsPage() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case "active":
-      case "on_trial":
         return "bg-green-100 text-green-800";
-      case "past_due":
+      case "on_hold":
         return "bg-yellow-100 text-yellow-800";
       case "cancelled":
       case "expired":
         return "bg-red-100 text-red-800";
-      case "paused":
+      case "pending":
         return "bg-gray-100 text-gray-800";
       default:
         return "bg-gray-100 text-gray-800";
     }
-  };
-
-  const isActiveSubscription = (status: string) => {
-    return ["active", "on_trial"].includes(status);
   };
 
   const formatDate = (dateString: string) => {
@@ -249,6 +282,19 @@ export default function SettingsPage() {
       month: "long",
       day: "numeric",
     });
+  };
+
+  const formatMinutes = (seconds: number) => {
+    const minutes = Math.ceil(seconds / 60);
+    if (minutes < 60) {
+      return `${minutes} min${minutes !== 1 ? "s" : ""}`;
+    }
+    const hours = Math.floor(minutes / 60);
+    const remainingMins = minutes % 60;
+    if (remainingMins === 0) {
+      return `${hours} hr${hours !== 1 ? "s" : ""}`;
+    }
+    return `${hours}h ${remainingMins}m`;
   };
 
   const handleSaveName = async (e: React.FormEvent) => {
@@ -367,7 +413,15 @@ export default function SettingsPage() {
                 </AvatarFallback>
               </Avatar>
               <div>
-                <h3 className="text-lg font-medium">{session?.user?.name}</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-medium">{session?.user?.name}</h3>
+                  {usage?.tier === "PRO" && (
+                    <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 text-white border-0">
+                      <Crown className="h-3 w-3 mr-1" />
+                      Pro
+                    </Badge>
+                  )}
+                </div>
                 <p className="text-sm text-muted-foreground">
                   {session?.user?.email}
                 </p>
@@ -415,94 +469,228 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Billing Section */}
+        {/* Usage Section */}
         <Card className="card-style">
           <CardHeader>
-            <CardTitle className="instrument-serif-regular">Billing</CardTitle>
+            <CardTitle className="instrument-serif-regular flex items-center gap-2">
+              <Zap className="h-5 w-5" />
+              Usage
+            </CardTitle>
+            <CardDescription>
+              Your current usage for this billing period
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            {billingLoading ? (
+            {usageLoading ? (
               <div className="animate-pulse space-y-4">
-                <div className="h-24 bg-muted rounded"></div>
+                <div className="h-16 bg-muted rounded"></div>
+                <div className="h-16 bg-muted rounded"></div>
               </div>
-            ) : subscription ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-medium">{subscription.variantName}</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {subscription.productName}
-                    </p>
-                  </div>
-                  <Badge className={getStatusColor(subscription.status)}>
-                    {subscription.statusFormatted}
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
-                  {subscription.renewsAt &&
-                    isActiveSubscription(subscription.status) && (
-                      <div className="flex items-center gap-2">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm font-medium">
-                            Next Billing Date
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            {formatDate(subscription.renewsAt)}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  {subscription.endsAt &&
-                    !isActiveSubscription(subscription.status) && (
-                      <div className="flex items-center gap-2">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm font-medium">
-                            Subscription Ends
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            {formatDate(subscription.endsAt)}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  <div className="flex items-center gap-2">
-                    <DollarSign className="h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <p className="text-sm font-medium">Price</p>
-                      <p className="text-sm text-muted-foreground">
-                        ${SUBSCRIPTION_PRICE}/
-                        {SUBSCRIPTION_CURRENCY === "USD" ? "month" : "month"}
-                      </p>
+            ) : usage ? (
+              <div className="space-y-6">
+                {/* Speech Transcription Usage */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Mic className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-sm font-medium">
+                        Speech Transcription
+                      </span>
                     </div>
+                    <span className="text-sm text-muted-foreground">
+                      {formatMinutes(usage.speech.used)} /{" "}
+                      {formatMinutes(usage.speech.limit)}
+                    </span>
                   </div>
-                </div>
-                <ElegantButton>Manage Subscription</ElegantButton>
-              </div>
-            ) : (
-              <div className="text-center py-4">
-                <div className="mb-4">
-                  <h4 className="text-lg font-medium">
-                    No Active Subscription
-                  </h4>
-                  <p className="text-muted-foreground">
-                    Subscribe to Brain Dump Pro to unlock all features.
+                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        usage.speech.percentUsed > 90
+                          ? "bg-red-500"
+                          : usage.speech.percentUsed > 70
+                          ? "bg-yellow-500"
+                          : "bg-green-500"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, usage.speech.percentUsed)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {formatMinutes(usage.speech.remaining)} remaining
                   </p>
                 </div>
-                <ElegantButton
-                  onClick={createCheckout}
-                  disabled={creatingCheckout}
-                >
-                  {creatingCheckout
-                    ? "Creating..."
-                    : `Subscribe for $${SUBSCRIPTION_PRICE}/month`}
-                </ElegantButton>
+
+                {/* AI Credits Usage */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-sm font-medium">AI Credits</span>
+                    </div>
+                    <span className="text-sm text-muted-foreground">
+                      {usage.ai.used} / {usage.ai.limit}
+                    </span>
+                  </div>
+                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        usage.ai.percentUsed > 90
+                          ? "bg-red-500"
+                          : usage.ai.percentUsed > 70
+                          ? "bg-yellow-500"
+                          : "bg-green-500"
+                      }`}
+                      style={{
+                        width: `${Math.min(100, usage.ai.percentUsed)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {usage.ai.remaining} credits remaining
+                  </p>
+                </div>
+
+                {/* Upgrade prompt for free users */}
+                {usage.tier === "FREE" && (
+                  <div className="pt-4 border-t">
+                    <div className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/20 dark:to-orange-950/20 rounded-lg p-4">
+                      <div className="flex items-start gap-3">
+                        <Crown className="h-5 w-5 text-amber-500 mt-0.5" />
+                        <div className="flex-1">
+                          <h4 className="font-medium text-sm">
+                            Upgrade to Pro
+                          </h4>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Get 5 hours of speech transcription and 1000 AI
+                            credits per month.
+                          </p>
+                        </div>
+                      </div>
+                      <ElegantButton
+                        onClick={createCheckout}
+                        disabled={creatingCheckout}
+                        className="w-full mt-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600"
+                      >
+                        {creatingCheckout
+                          ? "Loading..."
+                          : `Upgrade for $${SUBSCRIPTION_PRICE}/mo`}
+                      </ElegantButton>
+                    </div>
+                  </div>
+                )}
+
+                {/* Billing period info */}
+                {usage.billingPeriod.end && (
+                  <p className="text-xs text-muted-foreground text-center pt-2">
+                    Usage resets on {formatDate(usage.billingPeriod.end)}
+                  </p>
+                )}
               </div>
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                Unable to load usage data
+              </p>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Billing Section */}
+      <Card className="card-style">
+        <CardHeader>
+          <CardTitle className="instrument-serif-regular">
+            Subscription
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {billingLoading ? (
+            <div className="animate-pulse space-y-4">
+              <div className="h-24 bg-muted rounded"></div>
+            </div>
+          ) : subscription && subscription.status === "active" ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-medium">{subscription.productName}</h4>
+                  <p className="text-sm text-muted-foreground">
+                    ${SUBSCRIPTION_PRICE}/
+                    {SUBSCRIPTION_CURRENCY === "USD" ? "month" : "month"}
+                  </p>
+                </div>
+                <Badge className={getStatusColor(subscription.status)}>
+                  {subscription.status.charAt(0).toUpperCase() +
+                    subscription.status.slice(1)}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
+                {subscription.currentPeriodEnd && (
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    <div>
+                      <p className="text-sm font-medium">Next Billing Date</p>
+                      <p className="text-sm text-muted-foreground">
+                        {formatDate(subscription.currentPeriodEnd)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <DollarSign className="h-4 w-4 text-muted-foreground" />
+                  <div>
+                    <p className="text-sm font-medium">Monthly Price</p>
+                    <p className="text-sm text-muted-foreground">
+                      ${SUBSCRIPTION_PRICE} {SUBSCRIPTION_CURRENCY}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <ElegantButton
+                onClick={openCustomerPortal}
+                disabled={openingPortal}
+              >
+                {openingPortal ? "Opening..." : "Manage Subscription"}
+              </ElegantButton>
+            </div>
+          ) : (
+            <div className="text-center py-4">
+              <div className="mb-4">
+                <h4 className="text-lg font-medium">Free Plan</h4>
+                <p className="text-muted-foreground">
+                  You&apos;re on the free plan. Upgrade to Pro for higher
+                  limits.
+                </p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-4 mb-4">
+                <h5 className="font-medium mb-2">Pro Plan Benefits:</h5>
+                <ul className="text-sm text-muted-foreground space-y-1 text-left">
+                  <li className="flex items-center gap-2">
+                    <Mic className="h-3 w-3" />5 hours of speech transcription
+                    per month
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Sparkles className="h-3 w-3" />
+                    1000 AI credits per month
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Crown className="h-3 w-3" />
+                    Priority support
+                  </li>
+                </ul>
+              </div>
+              <ElegantButton
+                onClick={createCheckout}
+                disabled={creatingCheckout}
+                className="bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600"
+              >
+                {creatingCheckout
+                  ? "Creating..."
+                  : `Upgrade to Pro - $${SUBSCRIPTION_PRICE}/month`}
+              </ElegantButton>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Integrations Section */}
       <Card className="card-style">

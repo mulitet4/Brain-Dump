@@ -156,6 +156,7 @@ function HomePageContent() {
     if (session?.user) {
       if (session.user.id) {
         localStorage.setItem("userId", session.user.id);
+        sessionStorage.setItem("userId", session.user.id);
       }
 
       const guestId = localStorage.getItem("guestUserId");
@@ -165,12 +166,18 @@ function HomePageContent() {
         }, 1000);
       }
 
-      if (notesNeedLoad) fetchNotes();
+      // CLOUD-FIRST: Always force fetch from cloud when authenticated user loads the page
+      // This ensures we always have the latest data from the server
+      fetchNotes(true);
       if (categoriesNeedLoad) fetchCategories();
     } else if (status === "unauthenticated") {
       const guestId =
         localStorage.getItem("guestUserId") || `guest-${Date.now()}`;
       localStorage.setItem("guestUserId", guestId);
+      sessionStorage.setItem("userId", guestId);
+      // For guests, only fetch if needed (offline-first)
+      if (notesNeedLoad) fetchNotes();
+      if (categoriesNeedLoad) fetchCategories();
     }
   }, [
     session?.user,
