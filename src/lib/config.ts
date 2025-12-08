@@ -1,4 +1,7 @@
-import { SUBSCRIPTION_PRICE, SUBSCRIPTION_CURRENCY } from '@/lib/controllers/subscriptions';
+import {
+  SUBSCRIPTION_PRICE,
+  SUBSCRIPTION_CURRENCY,
+} from "@/lib/controllers/subscriptions";
 
 export const pricingConfig = {
   plans: [
@@ -30,18 +33,19 @@ export const pricingConfig = {
   ],
   currency: SUBSCRIPTION_CURRENCY,
   billingIntervals: ["month"],
-}
+};
 
 export const siteConfig = {
   name: "Brain Dump",
-  description: "Your Brain Has Too Many Tabs Open. Offload clutter. Review later. Zero setup. Built for chaotic minds.",
+  description:
+    "Your Brain Has Too Many Tabs Open. Offload clutter. Review later. Zero setup. Built for chaotic minds.",
   url: "https://aryanbuilds.com",
   author: "Aryan Builds",
   social: {
     twitter: "@mulitet4",
     github: "mulitet4",
-  }
-}
+  },
+};
 
 export const marketingConfig = {
   mainNav: [
@@ -66,4 +70,4 @@ export const marketingConfig = {
       href: "/terms",
     },
   ],
-}
+};

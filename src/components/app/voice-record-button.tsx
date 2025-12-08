@@ -12,8 +12,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ElegantButton } from "@/components/app/elegant-button";
-import styles from "./spacious-ai-button.module.css";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import styles from "@/components/app/buttons/spacious-ai-button.module.css";
 
 interface VoiceRecordButtonProps {
   onTranscriptionComplete: (text: string) => void;

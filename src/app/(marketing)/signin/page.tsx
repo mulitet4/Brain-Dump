@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { ElegantButton } from "@/components/app/elegant-button";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { UserCircle, Lock, AlertCircle, ArrowLeft } from "lucide-react";
 import { siteConfig } from "@/lib/config";
 import {

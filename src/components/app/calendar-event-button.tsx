@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Calendar, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { ElegantButton } from "@/components/app/elegant-button";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { Button } from "@/components/ui/button";
 
 interface CalendarEventButtonProps {

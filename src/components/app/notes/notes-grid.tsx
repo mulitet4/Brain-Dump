@@ -6,8 +6,8 @@ import Masonry from "react-masonry-css";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ElegantButton } from "@/components/app/elegant-button";
-import NoteContentRenderer from "@/components/app/note-content-renderer";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import NoteContentRenderer from "@/components/app/notes/note-content-renderer";
 import CalendarEventButton from "@/components/app/calendar-event-button";
 import {
   ContextMenu,

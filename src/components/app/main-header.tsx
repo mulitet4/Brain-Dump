@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/images/logo.png";
 import { Input } from "@/components/ui/input";
-import { ElegantButton } from "@/components/app/elegant-button";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { Search, X, Settings as GearIcon } from "lucide-react";
 
 interface MainHeaderProps {

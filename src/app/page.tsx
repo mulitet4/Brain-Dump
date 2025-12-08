@@ -23,12 +23,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 // Component imports
 import { MainHeader } from "@/components/app/main-header";
-import { NoteEditorSection } from "@/components/app/note-editor-section";
-import { NotesGrid } from "@/components/app/notes-grid";
-import { LoginPromptDialog } from "@/components/app/login-prompt-dialog";
-import { MergeNotesDialog } from "@/components/app/merge-notes-dialog";
-import { DeleteNoteDialog } from "@/components/app/delete-note-dialog";
-import { NotePreviewDialog } from "@/components/app/note-preview-dialog";
+import { NoteEditorSection } from "@/components/app/notes/note-editor-section";
+import { NotesGrid } from "@/components/app/notes/notes-grid";
+import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
+import { MergeNotesDialog } from "@/components/app/dialogs/merge-notes-dialog";
+import { DeleteNoteDialog } from "@/components/app/dialogs/delete-note-dialog";
+import { NotePreviewDialog } from "@/components/app/dialogs/note-preview-dialog";
 
 interface NoteWithCategory extends OfflineNote {
   content: string;

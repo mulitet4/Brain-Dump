@@ -10,8 +10,8 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { ElegantButton } from "@/components/app/elegant-button";
-import { SpaciousAiButton } from "@/components/app/spacious-ai-button";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
 import { VoiceRecordButton } from "@/components/app/voice-record-button";
 import {
   X,
@@ -23,7 +23,7 @@ import {
   CheckSquare,
   LayoutGrid,
 } from "lucide-react";
-import styles from "./spacious-ai-button.module.css";
+import styles from "@/components/app/buttons/spacious-ai-button.module.css";
 
 interface EditingNote {
   id: string;

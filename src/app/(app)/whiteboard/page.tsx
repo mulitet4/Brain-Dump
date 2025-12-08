@@ -5,7 +5,7 @@ import { useSession } from "next-auth/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { Whiteboard } from "@/components/app/whiteboard";
-import { LoginPromptDialog } from "@/components/app/login-prompt-dialog";
+import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
 import {
   saveWhiteboardLocally,
   syncWhiteboardToCloud,
