@@ -1,4 +1,8 @@
 .elegantButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   position: relative;
   overflow: hidden;
   padding: 0.5rem 0.75rem;

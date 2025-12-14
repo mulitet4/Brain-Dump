@@ -1,4 +1,4 @@
-import type { OfflineNote, OfflineCategory, SyncQueue } from "./offline-db";
+import type { OfflineNote, SyncQueue } from "./offline-db";
 
 // Dynamic import for browser-only dependencies
 let offlineDB: any = null;
@@ -167,8 +167,6 @@ export class SyncService {
     try {
       if (entityType === "note") {
         await this.syncNote(action, entityId, data);
-      } else if (entityType === "category") {
-        await this.syncCategory(action, entityId, data);
       }
       // On success, remove from queue
       await offlineDB.syncQueue.delete(item.id!);
@@ -187,8 +185,6 @@ export class SyncService {
         if (action === "delete") {
           // Also remove the local record if it was a delete operation.
           if (entityType === "note") await offlineDB.notes.delete(entityId);
-          if (entityType === "category")
-            await offlineDB.categories.delete(entityId);
         }
       } else {
         // For other errors, proceed with retry logic
@@ -242,51 +238,9 @@ export class SyncService {
     }
   }
 
-  private async syncCategory(action: string, categoryId: string, data?: any) {
-    const localCategory = await offlineDB.getCategory(categoryId);
-
-    switch (action) {
-      case "create":
-        if (localCategory) {
-          const serverCategory = await this.createCategoryOnServer(
-            localCategory
-          );
-          await offlineDB.categories.update(categoryId, {
-            syncStatus: "synced",
-            lastSyncedAt: new Date(),
-            serverVersion: 1,
-          });
-        }
-        break;
-
-      case "update":
-        if (localCategory) {
-          const serverCategory = await this.updateCategoryOnServer(
-            categoryId,
-            data
-          );
-          await offlineDB.categories.update(categoryId, {
-            syncStatus: "synced",
-            lastSyncedAt: new Date(),
-            serverVersion: (localCategory.serverVersion || 0) + 1,
-          });
-        }
-        break;
-
-      case "delete":
-        await this.deleteCategoryOnServer(categoryId);
-        await offlineDB.categories.delete(categoryId);
-        break;
-    }
-  }
-
   private async markAsConflict(item: SyncQueue) {
     if (item.entityType === "note") {
       await offlineDB.notes.update(item.entityId, { syncStatus: "conflict" });
-    } else if (item.entityType === "category") {
-      await offlineDB.categories.update(item.entityId, {
-        syncStatus: "conflict",
-      });
     }
   }
 
@@ -299,7 +253,6 @@ export class SyncService {
         id: note.id, // Use the offline-generated ID
         title: note.title,
         content: note.content,
-        categoryId: note.categoryId,
       }),
     });
 
@@ -349,58 +302,14 @@ export class SyncService {
     }
   }
 
-  private async createCategoryOnServer(category: OfflineCategory) {
-    const response = await fetch("/api/categories", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: category.id, // Use the offline-generated ID
-        name: category.name,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
-    }
-
-    return await response.json();
-  }
-
-  private async updateCategoryOnServer(categoryId: string, updates: any) {
-    const response = await fetch(`/api/categories/${categoryId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
-    }
-
-    return await response.json();
-  }
-
-  private async deleteCategoryOnServer(categoryId: string) {
-    const response = await fetch(`/api/categories/${categoryId}`, {
-      method: "DELETE",
-    });
-
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
-    }
-  }
-
   // Pull changes from server
   public async pullFromServer(userId: string) {
     if (!this.isOnline || !offlineDB) return;
 
     try {
-      const [serverNotes, serverCategories] = await Promise.all([
-        this.fetchNotesFromServer(),
-        this.fetchCategoriesFromServer(),
-      ]);
+      const serverNotes = await this.fetchNotesFromServer();
 
-      await this.mergeServerData(serverNotes, serverCategories, userId);
+      await this.mergeServerData(serverNotes, userId);
     } catch (error) {
       console.error("Failed to pull from server:", error);
     }
@@ -414,44 +323,7 @@ export class SyncService {
     return await response.json();
   }
 
-  private async fetchCategoriesFromServer() {
-    const response = await fetch("/api/categories");
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
-    }
-    return await response.json();
-  }
-
-  private async mergeServerData(
-    serverNotes: any[],
-    serverCategories: any[],
-    userId: string
-  ) {
-    // Merge categories first (notes depend on categories)
-    for (const serverCategory of serverCategories) {
-      const localCategory = await offlineDB.getCategory(serverCategory.id);
-
-      if (!localCategory) {
-        // New category from server
-        await offlineDB.categories.add({
-          ...serverCategory,
-          syncStatus: "synced",
-          lastSyncedAt: new Date(),
-          serverVersion: 1,
-        });
-      } else if (localCategory.syncStatus === "synced") {
-        // Update if server version is newer
-        if (new Date(serverCategory.updatedAt) > localCategory.updatedAt) {
-          await offlineDB.categories.update(serverCategory.id, {
-            ...serverCategory,
-            syncStatus: "synced",
-            lastSyncedAt: new Date(),
-          });
-        }
-      }
-      // Skip if local has pending changes (syncStatus === 'pending' or 'conflict')
-    }
-
+  private async mergeServerData(serverNotes: any[], userId: string) {
     // Merge notes
     for (const serverNote of serverNotes) {
       const localNote = await offlineDB.getNote(serverNote.id);
@@ -460,7 +332,6 @@ export class SyncService {
         // New note from server
         await offlineDB.notes.add({
           ...serverNote,
-          categoryId: serverNote.categoryId || undefined,
           syncStatus: "synced",
           lastSyncedAt: new Date(),
           serverVersion: 1,
@@ -470,7 +341,6 @@ export class SyncService {
         if (new Date(serverNote.updatedAt) > localNote.updatedAt) {
           await offlineDB.notes.update(serverNote.id, {
             ...serverNote,
-            categoryId: serverNote.categoryId || undefined,
             syncStatus: "synced",
             lastSyncedAt: new Date(),
           });
@@ -493,14 +363,12 @@ export class SyncService {
    */
   public async fetchFromCloudFirst(userId: string): Promise<{
     notes: any[];
-    categories: any[];
     conflicts: any[];
   }> {
     if (!this.isOnline || !offlineDB) {
       // Fallback to local data when offline
       const localNotes = (await offlineDB?.getNotes(userId)) || [];
-      const localCategories = (await offlineDB?.getCategories(userId)) || [];
-      return { notes: localNotes, categories: localCategories, conflicts: [] };
+      return { notes: localNotes, conflicts: [] };
     }
 
     const conflicts: any[] = [];
@@ -536,7 +404,6 @@ export class SyncService {
             await this.updateNoteOnServer(note.id, {
               title: note.title,
               content: note.content,
-              categoryId: note.categoryId,
               tags: note.tags,
             });
           } else if (checkResponse.status === 404) {
@@ -566,10 +433,7 @@ export class SyncService {
       }
 
       // Step 3: Fetch fresh data from cloud
-      const [serverNotes, serverCategories] = await Promise.all([
-        this.fetchNotesFromServer(),
-        this.fetchCategoriesFromServer(),
-      ]);
+      const serverNotes = await this.fetchNotesFromServer();
 
       // Step 4: Get current local notes to check for conflicts
       const localNotes = await offlineDB.getNotes(userId);
@@ -600,7 +464,6 @@ export class SyncService {
           await offlineDB.notes.add({
             ...serverNote,
             userId,
-            categoryId: serverNote.categoryId || undefined,
             syncStatus: "synced",
             lastSyncedAt: new Date(),
             serverVersion: 1,
@@ -636,52 +499,26 @@ export class SyncService {
           await offlineDB.notes.update(serverNote.id, {
             ...serverNote,
             userId,
-            categoryId: serverNote.categoryId || undefined,
             syncStatus: "synced",
             lastSyncedAt: new Date(),
           });
         }
       }
 
-      // Step 7: Update categories similarly
-      for (const serverCategory of serverCategories) {
-        const localCategory = await offlineDB.getCategory(serverCategory.id);
-
-        if (!localCategory) {
-          await offlineDB.categories.add({
-            ...serverCategory,
-            userId,
-            syncStatus: "synced",
-            lastSyncedAt: new Date(),
-            serverVersion: 1,
-          });
-        } else {
-          await offlineDB.categories.update(serverCategory.id, {
-            ...serverCategory,
-            userId,
-            syncStatus: "synced",
-            lastSyncedAt: new Date(),
-          });
-        }
-      }
-
-      // Step 8: Get final merged data
+      // Step 7: Get final merged data
       const finalNotes = await offlineDB.getNotes(userId);
-      const finalCategories = await offlineDB.getCategories(userId);
 
       await offlineDB.setSyncMeta("lastSyncTime", new Date().toISOString());
 
       return {
         notes: finalNotes,
-        categories: finalCategories,
         conflicts,
       };
     } catch (error) {
       console.error("Cloud-first fetch failed:", error);
       // Fallback to local data
       const localNotes = await offlineDB.getNotes(userId);
-      const localCategories = await offlineDB.getCategories(userId);
-      return { notes: localNotes, categories: localCategories, conflicts: [] };
+      return { notes: localNotes, conflicts: [] };
     }
   }
 

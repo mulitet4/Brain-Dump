@@ -1,21 +1,17 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { Category, Note } from "@prisma/client";
-import {
-  offlineDB,
-  OfflineNote,
-  OfflineCategory,
-} from "@/lib/controllers/offline-db";
+import { Note } from "@prisma/client";
+import { offlineDB, OfflineNote } from "@/lib/controllers/offline-db";
 import { syncService, SyncStatus } from "@/lib/controllers/sync-service";
 import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
 
-interface OfflineNoteWithCategory extends OfflineNote {
-  category?: OfflineCategory;
+interface OfflineNoteWithTags extends OfflineNote {
+  tags: string[];
 }
 
 interface OfflineNotesState {
-  notes: OfflineNoteWithCategory[];
+  notes: OfflineNoteWithTags[];
   isLoading: boolean;
   error: string | null;
   lastFetched: number | null;
@@ -26,13 +22,11 @@ interface OfflineNotesState {
   addNote: (
     title: string,
     content: string,
-    categoryId?: string,
     tags?: string[]
   ) => Promise<OfflineNote | null>;
   addOfflineNote: (
     title: string,
     content: string,
-    categoryId?: string,
     tags?: string[]
   ) => Promise<OfflineNote | null>;
   updateNote: (
@@ -44,15 +38,14 @@ interface OfflineNotesState {
   deleteNote: (noteId: string) => Promise<boolean>;
   batchDeleteNotes: (noteIds: string[]) => Promise<boolean>;
   mergeNotes: (noteIds: string[], title: string) => Promise<OfflineNote | null>;
-  updateNoteCategory: (noteId: string, categoryId: string) => Promise<boolean>;
-  searchNotes: (query: string) => Promise<OfflineNoteWithCategory[]>;
+  searchNotes: (query: string) => Promise<OfflineNoteWithTags[]>;
   clearError: () => void;
   forceRefresh: () => Promise<void>;
   triggerSync: () => Promise<void>;
   syncOfflineNotesToServer: () => Promise<void>;
 
   // Helper methods
-  getNoteById: (noteId: string) => OfflineNoteWithCategory | undefined;
+  getNoteById: (noteId: string) => OfflineNoteWithTags | undefined;
   needsInitialLoad: () => boolean;
   initializeOfflineStore: (userId: string) => Promise<void>;
 }
@@ -113,19 +106,14 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               const result = await syncService.fetchFromCloudFirst(userId);
 
               if (result) {
-                // Add categories to notes
-                const notesWithCategories = await Promise.all(
-                  result.notes.map(async (note) => {
-                    let category;
-                    if (note.categoryId) {
-                      category = await offlineDB.getCategory(note.categoryId);
-                    }
-                    return { ...note, category };
-                  })
-                );
+                // Map notes with tags
+                const notesWithTags = result.notes.map((note) => ({
+                  ...note,
+                  tags: note.tags || [],
+                }));
 
                 set({
-                  notes: notesWithCategories,
+                  notes: notesWithTags,
                   isLoading: false,
                   lastFetched: Date.now(),
                 });
@@ -151,24 +139,14 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           // OFFLINE-FIRST: Fallback for guests, offline, or when cloud fetch fails
           const offlineNotes = await offlineDB.getNotes(userId);
 
-          // Add categories to notes
-          const notesWithCategories = await Promise.all(
-            offlineNotes.map(async (note) => {
-              let category;
-
-              if (note.categoryId) {
-                category = await offlineDB.getCategory(note.categoryId);
-              }
-
-              return {
-                ...note,
-                category,
-              };
-            })
-          );
+          // Map notes with tags
+          const notesWithTags = offlineNotes.map((note) => ({
+            ...note,
+            tags: note.tags || [],
+          }));
 
           set({
-            notes: notesWithCategories,
+            notes: notesWithTags,
             isLoading: false,
             lastFetched: Date.now(),
           });
@@ -191,12 +169,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         }
       },
 
-      addNote: async (
-        title: string,
-        content: string,
-        categoryId?: string,
-        tags?: string[]
-      ) => {
+      addNote: async (title: string, content: string, tags?: string[]) => {
         try {
           // Get the current user ID from the session
           const userId =
@@ -241,7 +214,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           const newNote = await offlineDB.createNote(
             title,
             normalizedContent,
-            categoryId,
             userId,
             finalTags
           );
@@ -273,7 +245,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       addOfflineNote: async (
         title: string,
         content: string,
-        categoryId?: string,
         tags?: string[]
       ) => {
         try {
@@ -306,7 +277,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           const newNote = await offlineDB.createNote(
             title,
             normalizedContent,
-            categoryId,
             finalUserId,
             finalTags
           );
@@ -363,7 +333,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               await offlineDB.createNote(
                 guestNote.title,
                 guestNote.content,
-                guestNote.categoryId,
                 currentUserId,
                 guestNote.tags || []
               );
@@ -495,37 +464,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           console.error("Error merging notes:", error);
           set({ error: "Failed to merge notes" });
           return null;
-        }
-      },
-
-      updateNoteCategory: async (noteId: string, categoryId: string) => {
-        try {
-          const updatedNote = await offlineDB.updateNote(noteId, {
-            categoryId,
-          });
-
-          if (updatedNote) {
-            // Get category information
-            const category = categoryId
-              ? await offlineDB.getCategory(categoryId)
-              : undefined;
-
-            // Update in store
-            set((state) => ({
-              notes: state.notes.map((note) =>
-                note.id === noteId ? { ...note, categoryId, category } : note
-              ),
-            }));
-
-            // Trigger background sync
-            syncService.triggerSync();
-          }
-
-          return true;
-        } catch (error) {
-          console.error("Error updating note category:", error);
-          set({ error: "Failed to update note category" });
-          return false;
         }
       },
 

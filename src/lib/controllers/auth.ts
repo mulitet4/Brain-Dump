@@ -57,8 +57,28 @@ export const authOptions: NextAuthOptions = {
     async session({ session, user }) {
       if (session?.user && user) {
         session.user.id = user.id;
+        session.user.onboardingComplete = user.onboardingComplete;
       }
       return session;
+    },
+    async jwt({ token, user, trigger }) {
+      if (user) {
+        token.id = user.id;
+        token.onboardingComplete = user.onboardingComplete;
+      }
+
+      // Refetch user data when token is updated (e.g., after onboarding)
+      if (trigger === "update" && token.id) {
+        const updatedUser = await prisma.user.findUnique({
+          where: { id: token.id as string },
+          select: { onboardingComplete: true },
+        });
+        if (updatedUser) {
+          token.onboardingComplete = updatedUser.onboardingComplete;
+        }
+      }
+
+      return token;
     },
     async signIn({ account, profile }) {
       if (!account || !profile?.email) {

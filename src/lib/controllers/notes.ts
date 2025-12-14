@@ -1,7 +1,7 @@
 import { extractEventFromNote, generateNoteTags } from "@/lib/controllers/ai";
 import { createGoogleCalendarEvent } from "@/lib/controllers/google-calendar";
 import prisma from "./prisma";
-import { Note, Category } from "@prisma/client";
+import { Note } from "@prisma/client";
 import {
   extractPlainTextFromHtml,
   normalizeNoteContent,
@@ -11,46 +11,30 @@ export async function createNote(
   userId: string,
   title: string,
   content: string,
-  categoryId?: string,
   id?: string,
   tags?: string[]
 ) {
   // Standardize content format to ensure it's stored as TipTap JSON
   const normalizedContent = normalizeNoteContent(content);
 
-  // If no category is provided, use or create an "Uncategorized" category
-  let category = categoryId
-    ? await prisma.category.findUnique({
-        where: { id: categoryId },
-      })
-    : await prisma.category.findFirst({
-        where: {
-          name: "Uncategorized",
-          userId,
-        },
-      });
-
-  if (!category) {
-    category = await prisma.category.create({
-      data: {
-        name: "Uncategorized",
-        userId,
-      },
-    });
-  }
-
-  // Generate tags from content
+  // Generate tags from content only if not provided
   const plainTextContent = extractPlainTextFromHtml(normalizedContent);
-  const generatedTags = await generateNoteTags(userId, plainTextContent);
+  let finalTags: string[] = [];
+
+  if (tags && tags.length > 0) {
+    // Tags were provided, use them directly
+    finalTags = tags;
+  } else {
+    // No tags provided, generate them with AI
+    const generatedTags = await generateNoteTags(userId, plainTextContent);
+    finalTags = generatedTags;
+  }
 
   const noteData: any = {
     title,
     content: normalizedContent,
     userId,
-    categoryId: category.id,
-    tags: tags
-      ? Array.from(new Set([...tags, ...generatedTags]))
-      : generatedTags,
+    tags: finalTags,
   };
 
   // Support for offline-generated IDs
@@ -60,12 +44,11 @@ export async function createNote(
 
   const newNote = await prisma.note.create({
     data: noteData,
-    include: {
-      category: true,
-    },
+    include: {},
   });
 
   // After creating the note, check for a calendar event
+  // Note: This is a free internal convenience feature
   try {
     const event = await extractEventFromNote(userId, plainTextContent);
     if (event) {
@@ -89,9 +72,7 @@ export async function createNote(
 export async function getNotes(userId: string) {
   return prisma.note.findMany({
     where: { userId },
-    include: {
-      category: true,
-    },
+    include: {},
     orderBy: {
       createdAt: "desc",
     },
@@ -103,22 +84,6 @@ export async function deleteNote(id: string, userId: string) {
     where: {
       id,
       userId, // Ensure the note belongs to the user
-    },
-  });
-}
-
-export async function updateNoteCategory(
-  noteId: string,
-  categoryId: string,
-  userId: string
-) {
-  return prisma.note.update({
-    where: {
-      id: noteId,
-      userId, // Ensure the note belongs to the user
-    },
-    data: {
-      categoryId,
     },
   });
 }
@@ -148,9 +113,7 @@ export async function updateNoteContent(
       userId, // Ensure the note belongs to the user
     },
     data: updateData,
-    include: {
-      category: true,
-    },
+    include: {},
   });
 }
 
@@ -192,19 +155,12 @@ export async function mergeNotes(
       .join("\n\n---\n\n")
   );
 
-  // Use the first note's category or the first note with a category
-  const categoryId = notes.find((note) => note.categoryId)?.categoryId || null;
-
   // Create a new note with merged content
   const mergedNote = await prisma.note.create({
     data: {
       title: title || `Merged Note (${new Date().toLocaleDateString()})`,
       content: mergedContent,
       userId,
-      categoryId,
-    },
-    include: {
-      category: true,
     },
   });
 
@@ -225,8 +181,6 @@ export async function getNote(id: string, userId: string) {
       id,
       userId,
     },
-    include: {
-      category: true,
-    },
+    include: {},
   });
 }

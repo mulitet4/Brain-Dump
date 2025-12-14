@@ -5,7 +5,6 @@ import {
   createNote,
   getNotes,
   deleteNote,
-  updateNoteCategory,
   updateNoteContent,
   mergeNotes,
 } from "@/lib/controllers/notes";
@@ -19,27 +18,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { id, title, content, categoryId } = await req.json();
+    const { id, title, content } = await req.json();
 
-    // Generate AI tags for the note content
-    // If tag generation fails, continue with empty tags array
-    let tags = [];
-    try {
-      tags = await generateNoteTags(session.user.id, content);
-    } catch (tagError) {
-      console.error("AI tag generation failed:", tagError);
-      // Continue with empty tags
-    }
-
+    // createNote will handle tag generation internally
     // Support for offline-generated IDs
-    const note = await createNote(
-      session.user.id,
-      title,
-      content,
-      categoryId,
-      id,
-      tags
-    );
+    const note = await createNote(session.user.id, title, content, id);
     return NextResponse.json(note);
   } catch (error) {
     console.error("Error creating note:", error);
@@ -120,14 +103,7 @@ export async function PUT(req: NextRequest) {
       await Promise.all(noteIds.map((id) => deleteNote(id, session.user.id)));
       return NextResponse.json({ success: true });
     } else {
-      // Default case - update category (for backward compatibility)
-      const { noteId, categoryId } = data;
-      const note = await updateNoteCategory(
-        noteId,
-        categoryId,
-        session.user.id
-      );
-      return NextResponse.json(note);
+      return NextResponse.json({ error: "Invalid operation" }, { status: 400 });
     }
   } catch (error) {
     console.error("Error updating note:", error);

@@ -1,8 +1,8 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-import { Download } from 'lucide-react';
+import { useState, useEffect } from "react";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { Download } from "lucide-react";
 
 /**
  * Install PWA Button Component
@@ -22,15 +22,18 @@ export default function InstallPWAButton() {
     const handleAppInstalled = () => {
       setShowInstallButton(false);
       setDeferredPrompt(null);
-      localStorage.setItem('pwa-installed', 'true');
+      localStorage.setItem("pwa-installed", "true");
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener(
+        "beforeinstallprompt",
+        handleBeforeInstallPrompt
+      );
+      window.removeEventListener("appinstalled", handleAppInstalled);
     };
   }, []);
 
@@ -39,11 +42,11 @@ export default function InstallPWAButton() {
 
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
-    
-    if (outcome === 'accepted') {
-      console.log('User accepted the install prompt');
+
+    if (outcome === "accepted") {
+      console.log("User accepted the install prompt");
     }
-    
+
     setDeferredPrompt(null);
     setShowInstallButton(false);
   };
@@ -51,15 +54,13 @@ export default function InstallPWAButton() {
   if (!showInstallButton) return null;
 
   return (
-    <Button 
-      id="install-app-btn" 
-      onClick={handleInstallClick} 
-      variant="outline" 
-      size="sm"
+    <ElegantButton
+      id="install-app-btn"
+      onClick={handleInstallClick}
       className="gap-2"
     >
       <Download className="h-4 w-4" />
       Install App
-    </Button>
+    </ElegantButton>
   );
 }

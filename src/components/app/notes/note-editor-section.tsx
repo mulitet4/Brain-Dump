@@ -10,9 +10,17 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
-import { VoiceRecordButton } from "@/components/app/voice-record-button";
+import { useVoiceRecording } from "@/hooks/use-voice-recording";
 import {
   X,
   Loader2,
@@ -22,6 +30,11 @@ import {
   Heading2,
   CheckSquare,
   LayoutGrid,
+  Mic,
+  MicOff,
+  Play,
+  Pause,
+  Check,
 } from "lucide-react";
 import styles from "@/components/app/buttons/spacious-ai-button.module.css";
 
@@ -41,6 +54,8 @@ interface NoteEditorSectionProps {
   isSearchMode: boolean;
   isLoggedIn?: boolean;
   onLoginRequired?: () => void;
+  userName?: string;
+  autoExpand?: boolean; // Auto-expand editor on mount
 }
 
 /**
@@ -56,6 +71,8 @@ export function NoteEditorSection({
   isSearchMode,
   isLoggedIn = true,
   onLoginRequired,
+  userName,
+  autoExpand = false,
 }: NoteEditorSectionProps) {
   const router = useRouter();
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -169,6 +186,20 @@ export function NoteEditorSection({
     }
   }, [editingNote]);
 
+  // Auto-expand editor if autoExpand is true
+  useEffect(() => {
+    if (autoExpand && !editingNote) {
+      setIsExpanded(true);
+      setShowSpaciousButton(false);
+      // Focus editor after a short delay
+      setTimeout(() => {
+        if (editor && !editor.isDestroyed) {
+          editor.commands.focus();
+        }
+      }, 100);
+    }
+  }, [autoExpand, editingNote, editor]);
+
   // Clean up editor when component unmounts
   useEffect(() => {
     return () => {
@@ -189,6 +220,29 @@ export function NoteEditorSection({
       }
     };
   }, [editor]);
+
+  // Handle voice transcription
+  const handleTranscriptionComplete = useCallback(
+    (text: string) => {
+      if (editor && !editor.isDestroyed) {
+        setShowSpaciousButton(false);
+        setIsExpanded(true);
+        setTimeout(() => {
+          editor.commands.setContent(`<p>${text}</p>`);
+          editor.commands.focus("end");
+          setHasContent(true);
+        }, 100);
+      }
+    },
+    [editor]
+  );
+
+  // Voice recording hook
+  const voiceRecording = useVoiceRecording({
+    onTranscriptionComplete: handleTranscriptionComplete,
+    isLoggedIn,
+    onLoginRequired,
+  });
 
   const handleSaveNote = useCallback(async () => {
     if (!editor || !editor.getHTML) return;
@@ -271,18 +325,6 @@ export function NoteEditorSection({
     onTagsChange(currentTags.filter((tag) => tag !== tagToRemove));
   };
 
-  const handleTranscriptionComplete = (text: string) => {
-    if (editor && !editor.isDestroyed) {
-      setShowSpaciousButton(false);
-      setIsExpanded(true);
-      setTimeout(() => {
-        editor.commands.setContent(`<p>${text}</p>`);
-        editor.commands.focus("end");
-        setHasContent(true);
-      }, 100);
-    }
-  };
-
   const handleExpandEditor = () => {
     if (!isExpanded) {
       setShowSpaciousButton(false);
@@ -303,41 +345,41 @@ export function NoteEditorSection({
       >
         <div className="space-y-8">
           <div id="editor-wrapper" className="relative">
-            {/* Collapsed state buttons - Whiteboard, SpaciousAiButton and VoiceRecordButton */}
+            {/* Collapsed state buttons - Whiteboard and Voice Recording */}
             {showSpaciousButton && (
               <div
-                className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-row items-center justify-center gap-3 rounded-2xl w-full transition-all duration-300 ${
+                className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col sm:flex-row items-center justify-center gap-3 rounded-2xl w-full transition-all duration-300 ${
                   isExpanded
                     ? "opacity-0 pointer-events-none scale-90"
                     : "opacity-100 pointer-events-auto scale-100"
                 }`}
               >
-                {/* Whiteboard Button */}
-                <div style={{ position: "relative" }}>
-                  <div
-                    onClick={() => router.push("/whiteboard")}
-                    className={`${styles.button} ${styles.flexContainer} !static cursor-pointer`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Open whiteboard"
-                  >
-                    <LayoutGrid className="h-5 w-5" />
-                  </div>
-                </div>
+                {/* Main AI Button - Full width on mobile, auto on larger screens */}
+                <SpaciousAiButton
+                  onClick={handleExpandEditor}
+                  className="w-full sm:w-auto"
+                  name={userName}
+                />
 
-                <div
-                  onMouseUp={handleExpandEditor}
-                  style={{ position: "relative" }}
-                >
-                  <SpaciousAiButton className="!static" />
-                </div>
-                <div style={{ position: "relative" }}>
-                  <VoiceRecordButton
-                    onTranscriptionComplete={handleTranscriptionComplete}
-                    disabled={isExpanded}
-                    className="!static"
-                    isLoggedIn={isLoggedIn}
-                    onLoginRequired={onLoginRequired}
+                {/* Secondary buttons row - Below on mobile, inline on larger screens */}
+                <div className="flex flex-row items-center justify-center gap-3">
+                  {/* Whiteboard Button */}
+                  <SpaciousAiButton
+                    icon={<LayoutGrid className="h-5 w-5" />}
+                    onClick={() => router.push("/whiteboard")}
+                  />
+
+                  {/* Voice Record Button */}
+                  <SpaciousAiButton
+                    icon={
+                      voiceRecording.isRecording ? (
+                        <MicOff className="h-5 w-5 text-red-500" />
+                      ) : (
+                        <Mic className="h-5 w-5" />
+                      )
+                    }
+                    onClick={voiceRecording.toggleRecording}
+                    disabled={isExpanded || !isLoggedIn}
                   />
                 </div>
               </div>
@@ -531,6 +573,73 @@ export function NoteEditorSection({
           </ElegantButton>
         </div>
       </div>
+
+      {/* Voice Recording Preview Dialog */}
+      <Dialog open={voiceRecording.showPreview} onOpenChange={() => {}}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Voice Recording</DialogTitle>
+            <DialogDescription>
+              {voiceRecording.isTranscribing
+                ? "Transcribing your recording..."
+                : "Review your recording before transcribing"}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4 py-4">
+            {voiceRecording.audioPreview && !voiceRecording.isTranscribing && (
+              <div className="flex items-center gap-3 p-4 bg-muted rounded-lg">
+                <button
+                  onClick={voiceRecording.togglePlayback}
+                  className="p-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                  disabled={voiceRecording.isTranscribing}
+                >
+                  {voiceRecording.isPlaying ? (
+                    <Pause className="h-5 w-5" />
+                  ) : (
+                    <Play className="h-5 w-5" />
+                  )}
+                </button>
+                <div className="flex-1">
+                  <p className="text-sm font-medium">Audio Preview</p>
+                  <p className="text-xs text-muted-foreground">
+                    Duration:{" "}
+                    {voiceRecording.formatTime(voiceRecording.recordingTime)}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {voiceRecording.isTranscribing && (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="flex gap-2">
+            <button
+              onClick={voiceRecording.handleCancel}
+              disabled={voiceRecording.isTranscribing}
+              className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={voiceRecording.handleConfirm}
+              disabled={voiceRecording.isTranscribing}
+              className="px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
+            >
+              {voiceRecording.isTranscribing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="h-4 w-4" />
+              )}
+              Transcribe
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

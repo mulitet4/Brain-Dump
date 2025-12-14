@@ -67,7 +67,6 @@ export async function saveWhiteboardLocally(
   userId: string,
   options?: {
     id?: string;
-    categoryId?: string;
     tags?: string[];
     canvasOffsetX?: number;
     canvasOffsetY?: number;
@@ -84,7 +83,6 @@ export async function saveWhiteboardLocally(
     await offlineDB.updateWhiteboard(whiteboardId, {
       title,
       items,
-      categoryId: options?.categoryId,
       tags: options?.tags,
       canvasOffsetX: options?.canvasOffsetX,
       canvasOffsetY: options?.canvasOffsetY,
@@ -94,7 +92,6 @@ export async function saveWhiteboardLocally(
   } else {
     // Create new whiteboard
     return await offlineDB.createWhiteboard(title, items, userId, {
-      categoryId: options?.categoryId,
       tags: options?.tags || [],
       canvasOffsetX: options?.canvasOffsetX || 0,
       canvasOffsetY: options?.canvasOffsetY || 0,
@@ -141,7 +138,6 @@ export async function syncWhiteboardToCloud(
       body: JSON.stringify({
         id: whiteboard.id,
         title: whiteboard.title,
-        categoryId: whiteboard.categoryId,
         tags: whiteboard.tags,
         gridEnabled: whiteboard.gridEnabled,
         canvasOffsetX: whiteboard.canvasOffsetX,
@@ -196,7 +192,6 @@ export async function fetchCloudWhiteboards(
         title: cloud.title,
         thumbnail: cloud.thumbnail || undefined,
         userId: cloud.userId,
-        categoryId: cloud.categoryId || undefined,
         tags: cloud.tags || [],
         source: cloud.source as "web" | "mobile" | "api",
         isArchived: cloud.isArchived || false,

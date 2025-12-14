@@ -32,13 +32,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid query" }, { status: 400 });
     }
 
-    // Get all notes for the user with their categories
+    // Get all notes for the user
     const notes = await prisma.note.findMany({
       where: {
         userId: user.id,
-      },
-      include: {
-        category: true,
       },
       orderBy: {
         updatedAt: "desc",

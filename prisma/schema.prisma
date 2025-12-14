@@ -142,7 +142,6 @@ model User {
   sessions           Session[]
   subscription       Subscription?
   usageTracker       UsageTracker?
-  categories         Category[]
   notes              Note[]
   whiteboards        Whiteboard[]
   aiCreditHistory    AiCreditHistory[]
@@ -159,20 +158,6 @@ model AiCreditHistory {
   @@index([userId])
 }
 
-model Category {
-  id          String       @id @default(uuid())
-  name        String
-  userId      String
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  notes       Note[]
-  whiteboards Whiteboard[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-
-  @@unique([name, userId])
-  @@index([userId])
-}
-
 model Note {
   id         String    @id @default(uuid())
   title      String
@@ -181,14 +166,11 @@ model Note {
   source     String    @default("web") // "web", "whatsapp", "api"
   audioUrl   String?   // Optional URL to stored audio recording
   userId     String
-  categoryId String?
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
   @@index([userId])
-  @@index([categoryId])
   @@index([tags])
   @@index([source])
 }
@@ -200,8 +182,6 @@ model Whiteboard {
   thumbnail     String?          @db.Text  // Base64 preview image or URL
   userId        String
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  categoryId    String?
-  category      Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   tags          String[]         @default([])
   source        String           @default("web") // "web", "mobile", "api"
   isArchived    Boolean          @default(false)
@@ -218,7 +198,6 @@ model Whiteboard {
   updatedAt     DateTime         @updatedAt
 
   @@index([userId])
-  @@index([categoryId])
   @@index([tags])
 }
 

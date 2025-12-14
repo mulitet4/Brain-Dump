@@ -18,20 +18,19 @@ import {
 } from "@/components/ui/context-menu";
 import { Search, X, Trash2, Square, Edit, CheckSquare } from "lucide-react";
 import { GitMerge as MergeIcon } from "lucide-react";
-import { OfflineNote, OfflineCategory } from "@/lib/controllers/offline-db";
+import { OfflineNote } from "@/lib/controllers/offline-db";
 
-interface NoteWithCategory extends OfflineNote {
+interface NoteWithTags extends OfflineNote {
   content: string;
   tags: string[];
-  category?: OfflineCategory;
 }
 
 interface NotesGridProps {
-  notes: NoteWithCategory[];
+  notes: NoteWithTags[];
   selectedNotes: string[];
   searchQuery: string;
   selectedTags: string[];
-  onNoteClick: (note: NoteWithCategory) => void;
+  onNoteClick: (note: NoteWithTags) => void;
   onToggleSelection: (noteId: string) => void;
   onDeleteNote: (noteId: string) => void;
   onMergeNotes: () => void;

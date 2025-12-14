@@ -17,37 +17,36 @@ import { useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
-import { useOfflineCategoriesStore } from "@/lib/stores/offline-categories-store";
-import { OfflineNote, OfflineCategory } from "@/lib/controllers/offline-db";
+import { OfflineNote } from "@/lib/controllers/offline-db";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LayoutGrid, Mic } from "lucide-react";
 
 // Component imports
 import { MainHeader } from "@/components/app/main-header";
-import { NoteEditorSection } from "@/components/app/notes/note-editor-section";
+import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
 import { NotesGrid } from "@/components/app/notes/notes-grid";
 import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
 import { MergeNotesDialog } from "@/components/app/dialogs/merge-notes-dialog";
 import { DeleteNoteDialog } from "@/components/app/dialogs/delete-note-dialog";
 import { NotePreviewDialog } from "@/components/app/dialogs/note-preview-dialog";
 
-interface NoteWithCategory extends OfflineNote {
+interface NoteWithTags extends OfflineNote {
   content: string;
   tags: string[];
-  category?: OfflineCategory;
 }
 
 function HomePageContent() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const currentNoteId = useRef<string | null>(null);
+
+  // Prefetch editor page for instant navigation
+  useEffect(() => {
+    router.prefetch("/editor");
+  }, [router]);
 
   // Core state
-  const [isSaving, setIsSaving] = useState(false);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
-  const [pendingNote, setPendingNote] = useState<string | null>(null);
-  const [editingNote, setEditingNote] = useState<NoteWithCategory | null>(null);
-  const [currentTags, setCurrentTags] = useState<string[]>([]);
 
   // UI States
   const [isSearchMode, setIsSearchMode] = useState(false);
@@ -55,14 +54,14 @@ function HomePageContent() {
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [filteredNotes, setFilteredNotes] = useState<NoteWithCategory[]>([]);
+  const [filteredNotes, setFilteredNotes] = useState<NoteWithTags[]>([]);
 
   // Selection and dialog states
   const [selectedNotes, setSelectedNotes] = useState<string[]>([]);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showMergeDialog, setShowMergeDialog] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<string | null>(null);
-  const [previewNote, setPreviewNote] = useState<NoteWithCategory | null>(null);
+  const [previewNote, setPreviewNote] = useState<NoteWithTags | null>(null);
   const [previewTags, setPreviewTags] = useState<string[]>([]);
   const [previewTagInput, setPreviewTagInput] = useState("");
 
@@ -81,9 +80,6 @@ function HomePageContent() {
     getNoteById,
   } = useOfflineNotesStore();
 
-  const { fetchCategories, needsInitialLoad: categoriesNeedLoad } =
-    useOfflineCategoriesStore();
-
   const isLoading = notesLoading && status === "loading";
 
   // Get notes with proper typing
@@ -92,7 +88,7 @@ function HomePageContent() {
       storeNotes.map((note) => ({
         ...note,
         tags: note.tags || [],
-      })) as NoteWithCategory[],
+      })) as NoteWithTags[],
     [storeNotes]
   );
 
@@ -123,34 +119,6 @@ function HomePageContent() {
     }
   }, [previewNote, previewEditor]);
 
-  // Load note from URL if ID is present
-  useEffect(() => {
-    const noteId = searchParams.get("id");
-
-    if (noteId === currentNoteId.current) {
-      return;
-    }
-
-    currentNoteId.current = noteId;
-
-    if (noteId) {
-      const noteToEdit = getNoteById(noteId);
-      if (noteToEdit) {
-        setEditingNote(noteToEdit as NoteWithCategory);
-        setCurrentTags(noteToEdit.tags || []);
-        setIsSearchMode(false);
-      } else {
-        currentNoteId.current = null;
-        router.push("/");
-      }
-    } else {
-      if (editingNote) {
-        setEditingNote(null);
-        setCurrentTags([]);
-      }
-    }
-  }, [searchParams, getNoteById, router, editingNote]);
-
   // Load data on mount
   useEffect(() => {
     if (session?.user) {
@@ -169,7 +137,6 @@ function HomePageContent() {
       // CLOUD-FIRST: Always force fetch from cloud when authenticated user loads the page
       // This ensures we always have the latest data from the server
       fetchNotes(true);
-      if (categoriesNeedLoad) fetchCategories();
     } else if (status === "unauthenticated") {
       const guestId =
         localStorage.getItem("guestUserId") || `guest-${Date.now()}`;
@@ -177,16 +144,8 @@ function HomePageContent() {
       sessionStorage.setItem("userId", guestId);
       // For guests, only fetch if needed (offline-first)
       if (notesNeedLoad) fetchNotes();
-      if (categoriesNeedLoad) fetchCategories();
     }
-  }, [
-    session?.user,
-    status,
-    fetchNotes,
-    notesNeedLoad,
-    categoriesNeedLoad,
-    fetchCategories,
-  ]);
+  }, [session?.user, status, fetchNotes, notesNeedLoad]);
 
   // Restore pending note content after login
   useEffect(() => {
@@ -239,78 +198,6 @@ function HomePageContent() {
     setIsSearchMode(newSearchMode);
   }, [isSearchMode]);
 
-  // Handle save note
-  const handleSaveNote = useCallback(
-    async (content: string, tags: string[]) => {
-      if (!content.trim()) return;
-
-      setIsSaving(true);
-      try {
-        const title =
-          content.split("\n")[0].trim() || new Date().toLocaleString();
-
-        if (editingNote) {
-          const updatedNote = await updateNote(
-            editingNote.id,
-            title,
-            content,
-            tags
-          );
-          if (updatedNote) {
-            toast.success("Note updated successfully");
-            router.push("/");
-          } else {
-            toast.error("Failed to update note");
-          }
-        } else {
-          if (!session?.user?.id) {
-            await addOfflineNote(title, content, undefined, tags);
-            setPendingNote(content);
-            setShowLoginPrompt(true);
-            toast.success(
-              "Note saved offline! Sign in to sync across devices."
-            );
-          } else {
-            const savedNote = await addNote(title, content, undefined, tags);
-            if (savedNote) {
-              toast.success("Saved note");
-            } else {
-              toast.error("Failed to save note");
-            }
-          }
-        }
-
-        setEditingNote(null);
-        setCurrentTags([]);
-        currentNoteId.current = null;
-      } catch (error) {
-        toast.error("Failed to save note");
-        console.error("Error saving note:", error);
-      } finally {
-        setIsSaving(false);
-      }
-    },
-    [
-      editingNote,
-      updateNote,
-      addNote,
-      addOfflineNote,
-      session?.user?.id,
-      router,
-    ]
-  );
-
-  // Handle cancel
-  const handleCancel = useCallback(() => {
-    setEditingNote(null);
-    setCurrentTags([]);
-    currentNoteId.current = null;
-
-    if (editingNote) {
-      router.push("/");
-    }
-  }, [editingNote, router]);
-
   // Toggle note selection
   const toggleNoteSelection = useCallback((noteId: string) => {
     setSelectedNotes((prev) =>
@@ -322,13 +209,13 @@ function HomePageContent() {
 
   // Handle note click
   const handleNoteClick = useCallback(
-    (note: NoteWithCategory) => {
+    (note: NoteWithTags) => {
       if (selectedNotes.length > 0) {
         toggleNoteSelection(note.id);
       } else if (isSearchMode) {
         setPreviewNote(note);
       } else {
-        router.push(`/?id=${note.id}`, { scroll: false });
+        router.push(`/editor?id=${note.id}`);
       }
     },
     [router, selectedNotes.length, isSearchMode, toggleNoteSelection]
@@ -350,13 +237,9 @@ function HomePageContent() {
   // Login prompt handlers
   const handleLoginPromptClose = () => {
     setShowLoginPrompt(false);
-    setPendingNote(null);
   };
 
   const handleGoToLogin = () => {
-    if (pendingNote) {
-      sessionStorage.setItem("pendingNoteContent", pendingNote);
-    }
     router.push("/signin");
   };
 
@@ -379,7 +262,7 @@ function HomePageContent() {
       setFilteredNotes((notes) =>
         notes.map((n) => (n.id === previewNote.id ? updatedNote : n))
       );
-      setPreviewNote(updatedNote as NoteWithCategory);
+      setPreviewNote(updatedNote as NoteWithTags);
     } else {
       toast.error("Failed to update note");
     }
@@ -485,14 +368,13 @@ function HomePageContent() {
     );
 
     const tempId = `temp-merged-${Date.now()}`;
-    const optimisticMergedNote: NoteWithCategory = {
+    const optimisticMergedNote: NoteWithTags = {
       id: tempId,
       title: generatedTitle,
       content: optimisticContent,
       createdAt: new Date(),
       updatedAt: new Date(),
       userId: session?.user?.id || "",
-      categoryId: null,
       syncStatus: "pending",
       tags: optimisticTags,
     };
@@ -511,7 +393,7 @@ function HomePageContent() {
     if (mergedNote) {
       setFilteredNotes((current) =>
         current.map((note) =>
-          note.id === tempId ? (mergedNote as NoteWithCategory) : note
+          note.id === tempId ? (mergedNote as NoteWithTags) : note
         )
       );
       fetchNotes();
@@ -523,16 +405,12 @@ function HomePageContent() {
 
   const handleFocusNote = useCallback(
     (noteId: string) => {
-      if (currentNoteId.current === noteId) {
-        return;
-      }
-
       setPreviewNote(null);
       setIsSearchMode(false);
 
       requestAnimationFrame(() => {
         setTimeout(() => {
-          router.push(`/?id=${noteId}`, { scroll: false });
+          router.push(`/editor?id=${noteId}`);
         }, 100);
       });
     },
@@ -597,18 +475,38 @@ function HomePageContent() {
             isSearchMode ? "items-start pt-4" : "items-center"
           }`}
         >
-          {/* Note Editor */}
-          <NoteEditorSection
-            editingNote={editingNote}
-            currentTags={currentTags}
-            onTagsChange={setCurrentTags}
-            onSave={handleSaveNote}
-            onCancel={handleCancel}
-            isSaving={isSaving}
-            isSearchMode={isSearchMode}
-            isLoggedIn={!!session}
-            onLoginRequired={() => setShowLoginPrompt(true)}
-          />
+          {/* Create Note Button (when not in search mode) */}
+          {!isSearchMode && (
+            <div className="max-w-md w-full">
+              <div className="relative flex flex-col sm:flex-row items-center justify-center gap-3 rounded-2xl w-full">
+                {/* Main AI Button */}
+                <SpaciousAiButton
+                  onClick={() => router.push("/editor")}
+                  className="w-full sm:w-auto"
+                  name={
+                    status === "authenticated" && session?.user?.name
+                      ? session.user.name.split(" ")[0]
+                      : undefined
+                  }
+                />
+
+                {/* Secondary buttons row */}
+                <div className="flex flex-row items-center justify-center gap-3">
+                  {/* Whiteboard Button */}
+                  <SpaciousAiButton
+                    icon={<LayoutGrid className="h-5 w-5" />}
+                    onClick={() => router.push("/whiteboard")}
+                  />
+
+                  {/* Voice Record Button */}
+                  <SpaciousAiButton
+                    icon={<Mic className="h-5 w-5" />}
+                    onClick={() => router.push("/editor")}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Notes Grid (Search Results) */}
           {isSearchMode && (

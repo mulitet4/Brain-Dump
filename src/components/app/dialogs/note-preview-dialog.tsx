@@ -11,16 +11,15 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { X } from "lucide-react";
-import { OfflineNote, OfflineCategory } from "@/lib/controllers/offline-db";
+import { OfflineNote } from "@/lib/controllers/offline-db";
 
-interface NoteWithCategory extends OfflineNote {
+interface NoteWithTags extends OfflineNote {
   content: string;
   tags: string[];
-  category?: OfflineCategory;
 }
 
 interface NotePreviewDialogProps {
-  previewNote: NoteWithCategory | null;
+  previewNote: NoteWithTags | null;
   previewEditor: Editor | null;
   previewTags: string[];
   previewTagInput: string;

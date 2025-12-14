@@ -20,10 +20,17 @@ export default function SigninPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (status === "authenticated") {
-      router.push("/");
+    if (status === "authenticated" && session?.user) {
+      // Check if user has completed onboarding
+      const hasCompletedOnboarding = session.user.onboardingComplete;
+
+      if (hasCompletedOnboarding) {
+        router.push("/");
+      } else {
+        router.push("/onboarding");
+      }
     }
-  }, [status, router]);
+  }, [status, session, router]);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">

@@ -4,6 +4,7 @@ import "next-auth";
 declare module "next-auth" {
   interface User {
     jobTitle?: string;
+    onboardingComplete?: boolean;
     accounts: Account[];
     subscriptions: Subscription[];
   }
@@ -14,6 +15,7 @@ declare module "next-auth" {
 
   interface JWT {
     jobTitle?: string;
+    onboardingComplete?: boolean;
   }
 
   interface Account {

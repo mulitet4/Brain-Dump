@@ -38,124 +38,52 @@ export async function checkAiCreditsAvailable(
 }
 
 /**
- * Retrieve uncategorized notes for a user
+ * Retrieve notes without tags for a user
  */
-export async function getUncategorizedNotes(userId: string) {
-  return prisma.note.findMany({
+export async function getNotesWithoutTags(userId: string) {
+  const notes = await prisma.note.findMany({
     where: {
       userId: userId,
-      categoryId: null,
     },
     select: {
       id: true,
       title: true,
       content: true,
+      tags: true,
     },
   });
+  return notes.filter((n) => !n.tags || n.tags.length === 0);
 }
 
 /**
- * Organizes uncategorized notes using AI
+ * Organizes notes by generating relevant tags using AI
  * @param userId User ID who owns the notes
  */
 export async function organizeNotesWithAI(userId: string) {
   try {
-    // Get all uncategorized notes for the user
-    const uncategorizedNotes = await getUncategorizedNotes(userId);
+    // Get all notes without tags for the user
+    const untaggedNotes = await getNotesWithoutTags(userId);
 
-    if (uncategorizedNotes.length === 0) {
-      return { success: true, message: "No uncategorized notes found" };
+    if (untaggedNotes.length === 0) {
+      return { success: true, message: "No untagged notes found" };
     }
 
     // Check and consume credits for the entire batch operation
-    await consumeAiCredits(userId, "organize-notes", uncategorizedNotes.length);
-
-    // First get existing categories for this user
-    const existingCategories = await prisma.category.findMany({
-      where: {
-        userId: userId,
-      },
-      select: {
-        id: true,
-        name: true,
-      },
-    });
-
-    // Create a default "Uncategorized" category if it doesn't exist
-    let uncategorizedCategory = existingCategories.find(
-      (c) => c.name === "Uncategorized"
-    );
-
-    if (!uncategorizedCategory) {
-      uncategorizedCategory = await prisma.category.create({
-        data: {
-          name: "Uncategorized",
-          userId: userId,
-        },
-      });
-    }
+    await consumeAiCredits(userId, "organize-notes", untaggedNotes.length);
 
     // Process each note
-    for (const note of uncategorizedNotes) {
+    for (const note of untaggedNotes) {
       try {
-        // Use AI to suggest a category for the note
-        const prompt = generateCategoryPrompt(note, existingCategories);
+        // Use AI to suggest tags for the note
+        const tags = await generateNoteTags(userId, note.content);
 
-        // Use Vercel AI SDK to categorize the note
-        const { text: result } = await generateText({
-          model: openai("gpt-3.5-turbo"),
-          messages: [
-            {
-              role: "system",
-              content: "You are an assistant that helps categorize notes.",
-            },
-            {
-              role: "user",
-              content: prompt,
-            },
-          ],
-          temperature: 0.3,
-          maxTokens: 150,
-        });
-
-        if (!result) continue;
-
-        // Parse AI response
-        let categoryId = uncategorizedCategory.id;
-        let categoryName = "";
-
-        try {
-          const parsed = JSON.parse(result);
-          categoryName = parsed.categoryName;
-
-          // Check if category exists or create new one
-          let targetCategory = existingCategories.find(
-            (c) => c.name.toLowerCase() === categoryName.toLowerCase()
-          );
-
-          if (!targetCategory) {
-            targetCategory = await prisma.category.create({
-              data: {
-                name: categoryName,
-                userId: userId,
-              },
-            });
-            // Add new category to our existing list
-            existingCategories.push(targetCategory);
-          }
-
-          categoryId = targetCategory.id;
-        } catch (error) {
-          console.error("Failed to parse AI response:", error);
-        }
-
-        // Update the note with the category
+        // Update the note with the generated tags
         await prisma.note.update({
           where: {
             id: note.id,
           },
           data: {
-            categoryId: categoryId,
+            tags: tags,
           },
         });
       } catch (noteError) {
@@ -166,41 +94,12 @@ export async function organizeNotesWithAI(userId: string) {
 
     return {
       success: true,
-      message: `Successfully processed ${uncategorizedNotes.length} notes`,
+      message: `Successfully processed ${untaggedNotes.length} notes`,
     };
   } catch (error) {
     console.error("AI organization error:", error);
     throw error;
   }
-}
-
-/**
- * Generates a prompt for the AI to categorize a note
- */
-function generateCategoryPrompt(note: any, categories: any[]) {
-  const categoryNames = categories.map((c) => c.name).join(", ");
-
-  return `
-Please categorize the following note:
-
-Title: ${note.title}
-Content: ${note.content}
-
-${
-  categories.length > 0
-    ? `Existing categories: ${categoryNames}`
-    : "No existing categories."
-}
-
-Provide a category for this note. You can choose from the existing categories or suggest a new one if none fit.
-If suggesting a new category, keep it concise (1-3 words) and general enough to be used for multiple notes.
-
-Respond in JSON format only:
-{
-  "categoryName": "Category Name",
-  "categoryDescription": "Brief description of this category"
-}
-`;
 }
 
 /**
@@ -216,8 +115,6 @@ export async function generateNoteTags(
     if (!content.trim()) {
       return [];
     }
-
-    await consumeAiCredits(userId, "generate-tags");
 
     const prompt = `
 Analyze the following note content and generate relevant tags. 
@@ -270,6 +167,9 @@ Return as a JSON array of strings only:
       const tags = JSON.parse(cleanedResult);
 
       if (Array.isArray(tags)) {
+        // Only consume credits AFTER successful AI generation and parsing
+        await consumeAiCredits(userId, "generate-tags");
+
         // Filter and clean tags
         return tags
           .map((tag) => String(tag).toLowerCase().trim())
@@ -302,8 +202,6 @@ export async function searchNotesWithAI(
     if (!notes.length) {
       return [];
     }
-
-    await consumeAiCredits(userId, "ai-search");
 
     // Prepare notes data for the prompt
     const notesData = notes.map((note) => ({
@@ -373,6 +271,9 @@ Example: ["note-id-1", "note-id-3"]
           return [];
         }
       }
+
+      // Only consume credits AFTER successful AI search and parsing
+      await consumeAiCredits(userId, "ai-search");
     } catch (error) {
       console.error("Failed to parse AI search response:", error, result);
       return [];
@@ -389,6 +290,7 @@ Example: ["note-id-1", "note-id-3"]
 
 /**
  * Extracts a potential calendar event from a note.
+ * This is an internal convenience feature and does not consume AI credits.
  * @param content Note content to analyze
  * @returns A structured event object or null
  */
@@ -406,7 +308,7 @@ export async function extractEventFromNote(
       return null;
     }
 
-    await consumeAiCredits(userId, "extract-event");
+    // Note: This is a free internal tool - no credits consumed
 
     const prompt = `
 Analyze the following note content and determine if it describes a calendar event.
