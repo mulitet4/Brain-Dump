@@ -5,6 +5,7 @@ import prisma from "./prisma";
 import { getServerSession } from "next-auth";
 import { Session } from "next-auth";
 import { JWT } from "next-auth/jwt";
+import { randomUUID } from "crypto";
 
 const prefix = process.env.NEXT_PUBLIC_APP_PREFIX || "braindump";
 
@@ -129,6 +130,7 @@ export const authOptions: NextAuthOptions = {
           // If user exists but this specific provider account doesn't, create and link it.
           await prisma.account.create({
             data: {
+              id: randomUUID(),
               userId: userExists.id,
               type: account.type,
               provider: account.provider,

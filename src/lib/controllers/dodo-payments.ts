@@ -64,7 +64,6 @@ export async function getUserSubscription(userId: string) {
   try {
     const subscription = await prisma.subscription.findUnique({
       where: { userId },
-      include: { user: { select: { email: true, name: true, tier: true } } },
     });
 
     return { subscription };
