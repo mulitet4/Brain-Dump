@@ -6,7 +6,6 @@ import styles from "./spacious-ai-button.module.css";
 interface SpaciousAiButtonProps {
   onClick?: () => void;
   className?: string;
-  name?: string;
   icon?: ReactNode;
   text?: string;
   children?: ReactNode;
@@ -17,22 +16,17 @@ interface SpaciousAiButtonProps {
 export function SpaciousAiButton({
   onClick,
   className = "",
-  name,
   icon,
   text,
   children,
   disabled = false,
   style,
 }: SpaciousAiButtonProps) {
-  // Priority: children > text with name > text > icon only > default
+  // Priority: children > text > icon only > default
   const content = children
     ? children
     : text
-    ? name
-      ? `${text}, ${name}?`
-      : text
-    : name
-    ? `What's on your mind, ${name}?`
+    ? text
     : icon
     ? icon
     : "What's on your mind?";
@@ -54,8 +48,8 @@ export function SpaciousAiButton({
         {icon && (
           <span className="flex items-center justify-center">{icon}</span>
         )}
-        {(text || name || children) && !icon && content}
-        {icon && (text || name) && (
+        {(text || children) && !icon && content}
+        {icon && text && (
           <span>{typeof content === "string" ? content : text}</span>
         )}
       </div>

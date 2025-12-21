@@ -7,9 +7,20 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import { X, Plus, MousePointer2 } from "lucide-react";
+import { X, Plus, MousePointer2, Check, ArrowLeft } from "lucide-react";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  DialogClose,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useRouter } from "next/navigation";
 
 interface WhiteboardNote {
   id: string;
@@ -69,6 +80,37 @@ function NoteEditor({
   const dragStartRef = useRef({ x: 0, y: 0, noteX: 0, noteY: 0 });
   const resizeStartRef = useRef({ x: 0, y: 0, width: 0, height: 0 });
 
+  // Ensure note stays within viewport bounds when window resizes
+  useEffect(() => {
+    const handleResize = () => {
+      const canvas = noteRef.current?.parentElement;
+      const canvasRect = canvas?.getBoundingClientRect();
+
+      if (!canvasRect) return;
+
+      // Get current note dimensions
+      const currentWidth = isMobile ? canvasRect.width - 32 : note.width;
+      const maxX = canvasRect.width - HEADER_HEIGHT;
+      const maxY = canvasRect.height - HEADER_HEIGHT;
+      const minX = -(currentWidth - HEADER_HEIGHT);
+      const minY = 0;
+
+      // Clamp note position if it's out of bounds
+      const clampedX = Math.min(maxX, Math.max(minX, note.x));
+      const clampedY = Math.min(maxY, Math.max(minY, note.y));
+
+      if (clampedX !== note.x || clampedY !== note.y) {
+        onUpdate(note.id, { x: clampedX, y: clampedY });
+      }
+    };
+
+    window.addEventListener("resize", handleResize);
+    // Run once on mount to ensure proper positioning
+    handleResize();
+
+    return () => window.removeEventListener("resize", handleResize);
+  }, [note.x, note.y, note.width, note.id, isMobile, onUpdate]);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -84,7 +126,7 @@ function NoteEditor({
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm dark:prose-invert focus:outline-none w-full h-full overflow-y-auto p-4 text-foreground",
+          "prose prose-sm dark:prose-invert focus:outline-none w-full h-full overflow-y-auto pt-1 pb-2 px-4 text-foreground",
       },
     },
     onUpdate: ({ editor }) => {
@@ -233,7 +275,7 @@ function NoteEditor({
       {/* Header/Drag handle */}
       <div
         className={cn(
-          "flex items-center px-2 py-1.5 border-b border-border select-none",
+          "flex items-center px-2 py-1.5 select-none",
           isDragging ? "cursor-grabbing" : "cursor-grab"
         )}
         onMouseDown={handleDragStart}
@@ -246,7 +288,7 @@ function NoteEditor({
             onDelete(note.id);
           }}
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="size-3.5" />
         </button>
       </div>
 
@@ -284,10 +326,13 @@ export function Whiteboard({
   const [maxZIndex, setMaxZIndex] = useState(1);
   const [isMobile, setIsMobile] = useState(false);
   const [title, setTitle] = useState(initialTitle);
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [dialogTitle, setDialogTitle] = useState("");
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0, offsetX: 0, offsetY: 0 });
+  const router = useRouter();
 
   // Drag-to-create selection state
   const [isSelecting, setIsSelecting] = useState(false);
@@ -412,6 +457,9 @@ export function Whiteboard({
   // Handle drag-to-create: start selection on mousedown
   const handleSelectionStart = useCallback(
     (e: React.MouseEvent) => {
+      // Disable drag-to-create on mobile
+      if (isMobile) return;
+
       // Only start selection if clicking on canvas or its container (not notes) and not panning
       const target = e.target as HTMLElement;
       const isCanvasOrContainer =
@@ -438,7 +486,7 @@ export function Whiteboard({
         height: 0,
       });
     },
-    [canvasOffset]
+    [canvasOffset, isMobile]
   );
 
   // Handle drag-to-create: update selection rectangle
@@ -509,31 +557,24 @@ export function Whiteboard({
     [selectionRect]
   );
 
-  // Handle canvas double-click (mobile-friendly)
-  const handleCanvasDoubleClick = useCallback(
-    (e: React.MouseEvent | React.TouchEvent) => {
-      if (canvasRef.current) {
-        const rect = canvasRef.current.getBoundingClientRect();
-        const clientX = "touches" in e ? e.touches[0]?.clientX ?? 0 : e.clientX;
-        const clientY = "touches" in e ? e.touches[0]?.clientY ?? 0 : e.clientY;
-        const x = clientX - rect.left - canvasOffset.x;
-        const y = clientY - rect.top - canvasOffset.y;
-        createNote(x, y);
-      }
-    },
-    [createNote, canvasOffset]
-  );
-
-  // Save whiteboard
+  // Save whiteboard - show dialog first
   const handleSaveAll = useCallback(() => {
+    setDialogTitle(title === "Untitled Whiteboard" ? "" : title);
+    setShowSaveDialog(true);
+  }, [title]);
+
+  // Actual save function called from dialog
+  const handleConfirmSave = useCallback(() => {
+    const finalTitle = dialogTitle.trim() || "Untitled Whiteboard";
     if (onSave) {
-      onSave({ title, notes });
+      onSave({ title: finalTitle, notes });
     }
     // Clear localStorage after save
     localStorage.removeItem("whiteboard-notes");
     localStorage.removeItem("whiteboard-title");
+    setShowSaveDialog(false);
     onClose?.();
-  }, [notes, title, onSave, onClose]);
+  }, [notes, dialogTitle, onSave, onClose]);
 
   // Clear all notes (cancel)
   const clearAll = useCallback(() => {
@@ -595,52 +636,27 @@ export function Whiteboard({
       exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 bg-background"
     >
-      {/* Toolbar - Transparent */}
-      <div className="absolute top-0 left-0 right-0 z-50 flex items-center justify-between p-3 bg-transparent">
-        <div className="flex items-center gap-3">
-          <ElegantButton onClick={onClose} className="p-2">
-            <X className="h-5 w-5" />
-          </ElegantButton>
+      {/* Toolbar - Minimal transparent header */}
 
-          {/* Title input */}
-          <div className="relative">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              onFocus={(e) => {
-                if (e.target.value === "Untitled Whiteboard") {
-                  e.target.select();
-                }
-              }}
-              className={cn(
-                "text-lg min-w-[180px] max-w-[300px] bg-transparent border-0  focus:border-primary focus:outline-none px-1 py-1",
-                title === "Untitled Whiteboard" && "text-muted-foreground"
-              )}
-              placeholder="Whiteboard title..."
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {notes.length > 0 && (
-            <ElegantButton onClick={handleSaveAll} className="px-3 py-2">
-              Save?
-            </ElegantButton>
-          )}
-        </div>
+      <div className="absolute top-0 left-0 right-0 z-50 flex items-center justify-start p-1 sm:p-2 bg-transparent cursor-pointer">
+        <ElegantButton
+          onClick={() => {
+            router.push("/");
+          }}
+        >
+          <ArrowLeft className="size-4"></ArrowLeft> Back
+        </ElegantButton>
       </div>
 
       {/* Canvas */}
       <div
         ref={canvasRef}
         className={cn(
-          "absolute inset-0 pt-14 overflow-hidden",
+          "absolute inset-0 pt-2 overflow-hidden",
           isPanning && "cursor-grabbing",
           isSelecting && "cursor-crosshair"
         )}
         onClick={handleCanvasClick}
-        onDoubleClick={handleCanvasDoubleClick}
         onMouseDown={(e) => {
           handlePanStart(e);
           handleSelectionStart(e);
@@ -687,23 +703,86 @@ export function Whiteboard({
           <div className="whiteboard-empty-state absolute inset-0 flex items-center justify-center">
             <div className="text-center text-muted-foreground pointer-events-none select-none">
               <p className="whitespace-pre-line text-lg font-medium">
-                Double-Tap/Drag to {"\n"} create a new note
+                {isMobile
+                  ? "Tap the + button to create a note"
+                  : "Drag to create a new note\nor use the + button"}
               </p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Floating Action Button */}
-      <div className="fixed bottom-6 right-6 z-50">
+      {/* Floating Action Buttons */}
+      <div className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-50 flex items-center gap-3">
+        {/* Save button - only show when there are notes */}
+        {notes.length > 0 && (
+          <ElegantButton
+            onClick={handleSaveAll}
+            className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-full flex items-center gap-2"
+            title="Save whiteboard"
+          >
+            <Check className="size-4"></Check> Save
+          </ElegantButton>
+        )}
+
+        {/* Add note button */}
         <ElegantButton
-          className="h-14 w-14 rounded-full flex items-center justify-center"
+          className="h-12 w-12 sm:h-14 sm:w-14 rounded-full flex items-center justify-center"
           onClick={() => createNote(isMobile ? 16 : 100, 100)}
           title="Add new note"
         >
-          <Plus className="h-6 w-6" />
+          <Plus className="h-5 w-5 sm:h-6 sm:w-6" />
         </ElegantButton>
       </div>
+
+      {/* Save Dialog */}
+      <Dialog open={showSaveDialog} onOpenChange={setShowSaveDialog}>
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>Save Whiteboard</DialogTitle>
+            <DialogDescription>
+              Give your whiteboard a name to save it.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid grid-cols-4 items-center gap-4">
+              <label htmlFor="title" className="text-right text-sm font-medium">
+                Title
+              </label>
+              <Input
+                id="title"
+                value={dialogTitle}
+                onChange={(e) => setDialogTitle(e.target.value)}
+                placeholder="Enter whiteboard title..."
+                className="col-span-3"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleConfirmSave();
+                  }
+                }}
+                autoFocus
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <DialogClose asChild>
+              <ElegantButton
+                onClick={() => setShowSaveDialog(false)}
+                className="mr-2"
+              >
+                Cancel
+              </ElegantButton>
+            </DialogClose>
+            <ElegantButton
+              onClick={handleConfirmSave}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              Save Whiteboard
+            </ElegantButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

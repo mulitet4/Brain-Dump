@@ -1,91 +1,15 @@
-// Run `npx prisma generate` to update this file
-
-datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  directUrl  = env("DIRECT_URL")
-}
-
 generator client {
   provider = "prisma-client-js"
 }
 
-// User Tier Enum
-enum UserTier {
-  FREE
-  PRO
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
-
-// Dodo Payments Subscription Model
-model Subscription {
-  id                    String    @id @default(uuid())
-  
-  // Dodo Payments identifiers
-  dodoSubscriptionId    String    @unique  // Dodo Payments subscription ID
-  dodoCustomerId        String              // Dodo Payments customer ID
-  dodoProductId         String              // Product ID in Dodo Payments
-  
-  // Subscription details
-  productName           String
-  status                String    // active, on_hold, cancelled, expired, pending
-  
-  // Billing dates
-  trialEndsAt           DateTime?
-  currentPeriodStart    DateTime?
-  currentPeriodEnd      DateTime?
-  cancelledAt           DateTime?
-  
-  // User relation
-  userId                String    @unique
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-  
-  @@index([dodoSubscriptionId])
-  @@index([status])
-}
-
-// Usage Tracking Model - Tracks speech and AI usage separately
-model UsageTracker {
-  id                    String    @id @default(uuid())
-  userId                String    @unique
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  // Speech transcription usage (in seconds)
-  speechSecondsUsed     Int       @default(0)
-  speechSecondsLimit    Int       @default(300)  // 5 minutes for free tier
-  
-  // AI credits usage (separate from speech)
-  aiCreditsUsed         Int       @default(0)
-  aiCreditsLimit        Int       @default(25)   // 25 credits for free tier
-  
-  // Billing period for usage reset
-  billingPeriodStart    DateTime  @default(now())
-  billingPeriodEnd      DateTime?
-  
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-  
-  @@index([userId])
-}
-
-model WebhookEvent {
-  id              Int      @id @default(autoincrement())
-  createdAt       DateTime @default(now())
-  eventName       String
-  processed       Boolean  @default(false)
-  body            Json
-  processingError String?
-  
-  // Idempotency key to prevent duplicate processing
-  webhookId       String?  @unique
-}
-
-// NextAuth.js Models
 
 model Account {
-  id                String  @id @default(uuid())
+  id                String  @id
   userId            String
   type              String
   provider          String
@@ -97,22 +21,106 @@ model Account {
   scope             String?
   id_token          String?
   session_state     String?
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  User              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
 }
 
+model AiCreditHistory {
+  id        String   @id
+  userId    String
+  action    String
+  cost      Int
+  createdAt DateTime @default(now())
+  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Note {
+  id        String   @id
+  title     String
+  content   String
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime
+  tags      String[] @default([])
+  source    String   @default("web")
+  audioUrl  String?
+  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([source])
+  @@index([tags])
+  @@index([userId])
+}
+
 model Session {
-  id           String   @id @default(uuid())
+  id           String   @id
   sessionToken String   @unique
   userId       String
   expires      DateTime
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  User         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Subscription {
+  id                 String    @id
+  status             String
+  userId             String    @unique
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime
+  productName        String
+  trialEndsAt        DateTime?
+  cancelledAt        DateTime?
+  currentPeriodEnd   DateTime?
+  currentPeriodStart DateTime?
+  dodoCustomerId     String
+  dodoProductId      String
+  dodoSubscriptionId String    @unique
+  User               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([dodoSubscriptionId])
+  @@index([status])
+}
+
+model UsageTracker {
+  id                 String    @id
+  userId             String    @unique
+  speechSecondsUsed  Int       @default(0)
+  speechSecondsLimit Int       @default(300)
+  aiCreditsUsed      Int       @default(0)
+  aiCreditsLimit     Int       @default(25)
+  billingPeriodStart DateTime  @default(now())
+  billingPeriodEnd   DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime
+  User               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model User {
+  id                 String            @id
+  name               String?
+  email              String            @unique
+  emailVerified      DateTime?
+  image              String?
+  imageUrl           String?
+  about              String?
+  onboardingComplete Boolean           @default(false)
+  aiCredits          Int               @default(25)
+  phone              String?           @unique
+  tier               UserTier          @default(FREE)
+  Account            Account[]
+  AiCreditHistory    AiCreditHistory[]
+  Note               Note[]
+  Session            Session[]
+  Subscription       Subscription?
+  UsageTracker       UsageTracker?
+  Whiteboard         Whiteboard[]
 }
 
 model VerificationToken {
-  id         String   @id @default(uuid())
+  id         String   @id
   identifier String
   token      String   @unique
   expires    DateTime
@@ -120,112 +128,56 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
-model User {
-  id                 String          @id @default(uuid())
-  name               String?
-  email              String          @unique
-  emailVerified      DateTime?
-  image              String?
-  imageUrl           String?
-  about              String?         @db.Text
-  phone              String?         @unique // For WhatsApp integration
-  onboardingComplete Boolean         @default(false)
-  
-  // User tier (FREE or PRO)
-  tier               UserTier        @default(FREE)
-  
-  // Legacy AI credits field (deprecated, use UsageTracker instead)
-  aiCredits          Int             @default(25)
-  
-  // Relations
-  accounts           Account[]
-  sessions           Session[]
-  subscription       Subscription?
-  usageTracker       UsageTracker?
-  notes              Note[]
-  whiteboards        Whiteboard[]
-  aiCreditHistory    AiCreditHistory[]
+model WebhookEvent {
+  id              Int      @id @default(autoincrement())
+  createdAt       DateTime @default(now())
+  eventName       String
+  processed       Boolean  @default(false)
+  body            Json
+  processingError String?
+  webhookId       String?  @unique
 }
 
-model AiCreditHistory {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  action    String // e.g., 'organize-notes', 'generate-tags', 'ai-search'
-  cost      Int
-  createdAt DateTime @default(now())
-
-  @@index([userId])
-}
-
-model Note {
-  id         String    @id @default(uuid())
-  title      String
-  content    String    @db.Text
-  tags       String[]  @default([])
-  source     String    @default("web") // "web", "whatsapp", "api"
-  audioUrl   String?   // Optional URL to stored audio recording
-  userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-
-  @@index([userId])
-  @@index([tags])
-  @@index([source])
-}
-
-// Whiteboard Model - Stores overall whiteboard metadata
 model Whiteboard {
-  id            String           @id @default(uuid())
-  title         String           @default("Untitled Whiteboard")
-  thumbnail     String?          @db.Text  // Base64 preview image or URL
-  userId        String
-  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tags          String[]         @default([])
-  source        String           @default("web") // "web", "mobile", "api"
-  isArchived    Boolean          @default(false)
-  
-  // Canvas settings
-  gridEnabled   Boolean          @default(true)
-  canvasOffsetX Float            @default(0)
-  canvasOffsetY Float            @default(0)
-  
-  // Relations
-  items         WhiteboardItem[]
-  
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id             String           @id
+  title          String           @default("Untitled Whiteboard")
+  thumbnail      String?
+  userId         String
+  tags           String[]         @default([])
+  source         String           @default("web")
+  isArchived     Boolean          @default(false)
+  gridEnabled    Boolean          @default(true)
+  canvasOffsetX  Float            @default(0)
+  canvasOffsetY  Float            @default(0)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime
+  User           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  WhiteboardItem WhiteboardItem[]
 
-  @@index([userId])
   @@index([tags])
+  @@index([userId])
 }
 
-// WhiteboardItem Model - Individual notes/elements on the whiteboard
 model WhiteboardItem {
-  id           String     @id @default(uuid())
+  id           String     @id
   whiteboardId String
-  whiteboard   Whiteboard @relation(fields: [whiteboardId], references: [id], onDelete: Cascade)
-  
-  // Item type for future extensibility (note, shape, image, drawing, etc.)
-  type         String     @default("note") // "note", "shape", "image", "drawing", "connector"
-  
-  // Position and dimensions
+  type         String     @default("note")
   x            Float
   y            Float
   width        Float
   height       Float
   zIndex       Int        @default(1)
-  rotation     Float      @default(0) // For future rotation support
-  
-  // Content - rich text HTML for notes, or JSON for other types
-  content      String     @db.Text
-  
-  // Styling (optional JSON overrides)
-  style        Json?      // { backgroundColor: "...", borderColor: "...", opacity: 1 }
-  
+  rotation     Float      @default(0)
+  content      String
+  style        Json?
   createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  updatedAt    DateTime
+  Whiteboard   Whiteboard @relation(fields: [whiteboardId], references: [id], onDelete: Cascade)
 
   @@index([whiteboardId])
+}
+
+enum UserTier {
+  FREE
+  PRO
 }

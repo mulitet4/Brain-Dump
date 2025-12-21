@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useEditor, EditorContent, BubbleMenu } from "@tiptap/react";
+import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
@@ -24,11 +24,6 @@ import { useVoiceRecording } from "@/hooks/use-voice-recording";
 import {
   X,
   Loader2,
-  Bold,
-  Italic,
-  Heading1,
-  Heading2,
-  CheckSquare,
   LayoutGrid,
   Mic,
   MicOff,
@@ -82,7 +77,6 @@ export function NoteEditorSection({
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasContent, setHasContent] = useState(false);
   const [showSpaciousButton, setShowSpaciousButton] = useState(true);
-  const [shouldShowBubbleMenu, setShouldShowBubbleMenu] = useState(true);
   const [tagInput, setTagInput] = useState("");
 
   // Configure editor
@@ -100,7 +94,7 @@ export function NoteEditorSection({
     ],
     editorProps: {
       attributes: {
-        class: `w-full mx-auto bg-transparent border-none focus:outline-none text-lg text-foreground break-words min-h-[50px] prose prose-lg prose-invert transition-all duration-300 ease-in-out px-6 py-4`,
+        class: `w-full mx-auto bg-transparent border-none focus:outline-none text-lg text-foreground break-words min-h-[50px] prose prose-lg prose-invert transition-all duration-300 ease-in-out px-3 sm:px-6 py-2 sm:py-4`,
       },
     },
     onUpdate: ({ editor }) => {
@@ -208,7 +202,6 @@ export function NoteEditorSection({
       }
       if (editor && !editor.isDestroyed) {
         try {
-          setShouldShowBubbleMenu(false);
           setTimeout(() => {
             if (editor && !editor.isDestroyed) {
               editor.destroy();
@@ -253,7 +246,6 @@ export function NoteEditorSection({
 
     // Clear editor and state
     if (editor && !editor.isDestroyed) {
-      setShouldShowBubbleMenu(false);
       editor.commands.blur();
       await new Promise((resolve) => setTimeout(resolve, 50));
       if (!editor.isDestroyed) {
@@ -263,7 +255,6 @@ export function NoteEditorSection({
         setTagInput("");
         setShowSpaciousButton(true);
       }
-      setTimeout(() => setShouldShowBubbleMenu(true), 100);
     }
   }, [editor, currentTags, onSave]);
 
@@ -271,7 +262,6 @@ export function NoteEditorSection({
     if (editor && !editor.isDestroyed) {
       setIsExpanded(false);
       setHasContent(false);
-      setShouldShowBubbleMenu(false);
       editor.commands.blur();
 
       setTimeout(() => {
@@ -281,7 +271,6 @@ export function NoteEditorSection({
         setTagInput("");
         setShowSpaciousButton(true);
         onCancel();
-        setTimeout(() => setShouldShowBubbleMenu(true), 100);
       }, 50);
     }
   }, [editor, onCancel]);
@@ -339,12 +328,125 @@ export function NoteEditorSection({
     <>
       <div
         id="note-editor-container"
-        className={`w-full ${
+        className={`w-full bg-transparent ${
           isExpanded ? "max-w-4xl min-h-[80vh]" : "max-w-md max-h-[60px]"
         }`}
       >
         <div className="space-y-8">
           <div id="editor-wrapper" className="relative">
+            {/* Sticky formatting toolbar - only show when expanded */}
+            {isExpanded && (
+              <div className="sticky top-0 z-40 bg-transparent backdrop-blur-none">
+                <div className="flex items-center justify-between px-3 py-2">
+                  {/* Back button (transparent) */}
+                  <div>
+                    <button
+                      onClick={handleCancel}
+                      aria-label="Back"
+                      className="bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/10"
+                      title="Back"
+                    >
+                      ← Back
+                    </button>
+                  </div>
+
+                  {/* Formatting buttons */}
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => editor?.chain().focus().toggleBold().run()}
+                      aria-label="Bold"
+                      className={`bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/20 transition-colors ${
+                        editor?.isActive("bold") ? "bg-muted/30" : ""
+                      }`}
+                      title="Bold"
+                    >
+                      <strong>B</strong>
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        editor?.chain().focus().toggleItalic().run()
+                      }
+                      aria-label="Italic"
+                      className={`bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/20 transition-colors ${
+                        editor?.isActive("italic") ? "bg-muted/30" : ""
+                      }`}
+                      title="Italic"
+                    >
+                      <em>I</em>
+                    </button>
+
+                    <div className="w-px h-4 bg-border mx-1" />
+
+                    <button
+                      onClick={() =>
+                        editor
+                          ?.chain()
+                          .focus()
+                          .toggleHeading({ level: 1 })
+                          .run()
+                      }
+                      aria-label="Heading 1"
+                      className={`bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/20 transition-colors ${
+                        editor?.isActive("heading", { level: 1 })
+                          ? "bg-muted/30"
+                          : ""
+                      }`}
+                      title="Heading 1"
+                    >
+                      H1
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        editor
+                          ?.chain()
+                          .focus()
+                          .toggleHeading({ level: 2 })
+                          .run()
+                      }
+                      aria-label="Heading 2"
+                      className={`bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/20 transition-colors ${
+                        editor?.isActive("heading", { level: 2 })
+                          ? "bg-muted/30"
+                          : ""
+                      }`}
+                      title="Heading 2"
+                    >
+                      H2
+                    </button>
+
+                    <div className="w-px h-4 bg-border mx-1" />
+
+                    <button
+                      onClick={() =>
+                        editor?.chain().focus().toggleBulletList().run()
+                      }
+                      aria-label="Bullet List"
+                      className={`bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/20 transition-colors ${
+                        editor?.isActive("bulletList") ? "bg-muted/30" : ""
+                      }`}
+                      title="Bullet List"
+                    >
+                      • List
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        editor?.chain().focus().toggleTaskList().run()
+                      }
+                      aria-label="Task List"
+                      className={`bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/20 transition-colors ${
+                        editor?.isActive("taskList") ? "bg-muted/30" : ""
+                      }`}
+                      title="Task List"
+                    >
+                      ☐ Tasks
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {/* Collapsed state buttons - Whiteboard and Voice Recording */}
             {showSpaciousButton && (
               <div
@@ -358,7 +460,6 @@ export function NoteEditorSection({
                 <SpaciousAiButton
                   onClick={handleExpandEditor}
                   className="w-full sm:w-auto"
-                  name={userName}
                 />
 
                 {/* Secondary buttons row - Below on mobile, inline on larger screens */}
@@ -400,7 +501,7 @@ export function NoteEditorSection({
 
             {/* Tags Section */}
             {isExpanded && (
-              <div className="mt-4 px-6">
+              <div className="mt-4 px-3 sm:px-6">
                 <div className="flex flex-wrap gap-2">
                   {currentTags.map((tag) => (
                     <Badge key={tag} variant="secondary" className="gap-1">
@@ -424,125 +525,6 @@ export function NoteEditorSection({
             )}
           </div>
         </div>
-
-        {/* Editor toolbar */}
-        {editor &&
-          isExpanded &&
-          !editor.isDestroyed &&
-          !isSaving &&
-          shouldShowBubbleMenu && (
-            <div>
-              <BubbleMenu
-                key={`bubble-menu-${editingNote?.id || "new"}`}
-                editor={editor}
-                tippyOptions={{
-                  duration: 100,
-                  placement: "top",
-                  offset: [0, 10],
-                  hideOnClick: false,
-                  interactive: false,
-                }}
-                shouldShow={({ editor }) => {
-                  try {
-                    if (
-                      !shouldShowBubbleMenu ||
-                      isSearchMode ||
-                      isSaving ||
-                      !editor ||
-                      editor.isDestroyed ||
-                      !editor.state ||
-                      !editor.view ||
-                      !editor.view.dom ||
-                      !document.contains(editor.view.dom)
-                    )
-                      return false;
-                    return editor.isFocused && !editor.state.selection.empty;
-                  } catch (error) {
-                    return false;
-                  }
-                }}
-                className="bg-background/95 backdrop-blur-sm border border-border/50 rounded-lg shadow-lg p-1 flex items-center gap-1"
-              >
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    editor.chain().focus().toggleHeading({ level: 1 }).run()
-                  }
-                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                    editor.isActive("heading", { level: 1 })
-                      ? "bg-primary text-primary-foreground"
-                      : "hover:bg-accent"
-                  }`}
-                  title="Heading 1"
-                >
-                  <Heading1 className="h-4 w-4" />
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    editor.chain().focus().toggleHeading({ level: 2 }).run()
-                  }
-                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                    editor.isActive("heading", { level: 2 })
-                      ? "bg-primary text-primary-foreground"
-                      : "hover:bg-accent"
-                  }`}
-                  title="Heading 2"
-                >
-                  <Heading2 className="h-4 w-4" />
-                </Button>
-
-                <div className="w-px h-4 bg-border mx-1" />
-
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => editor.chain().focus().toggleBold().run()}
-                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                    editor.isActive("bold")
-                      ? "bg-primary text-primary-foreground"
-                      : "hover:bg-accent"
-                  }`}
-                  title="Bold"
-                >
-                  <Bold className="h-4 w-4" />
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => editor.chain().focus().toggleItalic().run()}
-                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                    editor.isActive("italic")
-                      ? "bg-primary text-primary-foreground"
-                      : "hover:bg-accent"
-                  }`}
-                  title="Italic"
-                >
-                  <Italic className="h-4 w-4" />
-                </Button>
-
-                <div className="w-px h-4 bg-border mx-1" />
-
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => editor.chain().focus().toggleTaskList().run()}
-                  className={`h-8 w-8 p-0 transition-all hover:scale-105 ${
-                    editor.isActive("taskList")
-                      ? "bg-primary text-primary-foreground"
-                      : "hover:bg-accent"
-                  }`}
-                  title="Checklist"
-                >
-                  <CheckSquare className="h-4 w-4" />
-                </Button>
-              </BubbleMenu>
-            </div>
-          )}
 
         {/* Save and Cancel buttons */}
         <div

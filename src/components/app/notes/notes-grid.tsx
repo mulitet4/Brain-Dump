@@ -69,7 +69,7 @@ export function NotesGrid({
       {/* Search Filters & Actions */}
       <div
         id="search-filters"
-        className="sticky top-[72px] z-40 bg-background/80 backdrop-blur-md py-3 -mt-4"
+        className="sticky top-[72px] z-40 bg-background/80 backdrop-blur-md py-2 sm:py-3 -mt-4"
       >
         <div className="max-w-4xl mx-auto flex items-center justify-center gap-2 flex-wrap">
           {selectedNotes.length > 0 ? (
@@ -145,7 +145,7 @@ export function NotesGrid({
       {/* Notes Grid */}
       <div
         id="notes-grid"
-        className="flex-1 w-full max-w-4xl mx-auto px-4 pt-4"
+        className="flex-1 w-full max-w-4xl mx-auto px-2 sm:px-4 pt-2 sm:pt-4"
       >
         <AnimatePresence>
           <Masonry
@@ -178,7 +178,7 @@ export function NotesGrid({
                   damping: 25,
                 }}
                 whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="mb-4 w-full box-border note-card"
+                className="mb-3 sm:mb-4 w-full box-border note-card"
               >
                 <ContextMenu>
                   <ContextMenuTrigger>
@@ -190,7 +190,7 @@ export function NotesGrid({
                           : ""
                       }`}
                     >
-                      <CardContent className="p-3 sm:p-4 flex flex-col h-full">
+                      <CardContent className="p-2 sm:p-3 md:p-4 flex flex-col h-full">
                         <div className="flex-grow text-xs sm:text-sm text-foreground/90 break-words w-full max-w-full">
                           <NoteContentRenderer
                             content={getNoteExcerpt(note.content, 150)}

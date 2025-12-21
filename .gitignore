@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Debug page (local development only)
+src/app/debug/
+src/lib/controllers/debug.ts
+src/app/api/debug/
+DEBUG_SYSTEM.md

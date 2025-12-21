@@ -483,11 +483,7 @@ function HomePageContent() {
                 <SpaciousAiButton
                   onClick={() => router.push("/editor")}
                   className="w-full sm:w-auto"
-                  name={
-                    status === "authenticated" && session?.user?.name
-                      ? session.user.name.split(" ")[0]
-                      : undefined
-                  }
+                  text="What's on your mind?"
                 />
 
                 {/* Secondary buttons row */}

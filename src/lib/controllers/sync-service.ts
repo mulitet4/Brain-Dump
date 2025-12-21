@@ -531,6 +531,123 @@ export class SyncService {
     this.notifyStatusChange();
   }
 
+  /**
+   * Queue offline-only notes for sync
+   * This method finds all notes that exist offline but not online and adds them to the sync queue
+   * Returns the number of notes added to the queue
+   */
+  public async queueOfflineOnlyNotes(userId: string): Promise<number> {
+    if (!offlineDB) return 0;
+
+    try {
+      // Fetch all local notes
+      const localNotes = await offlineDB.getNotes(userId);
+
+      // Fetch all server notes
+      const serverNotes = await this.fetchNotesFromServer();
+
+      // Create a set of server note IDs for quick lookup
+      const serverNoteIds = new Set(serverNotes.map((note: any) => note.id));
+
+      // Find notes that exist locally but not on server
+      const offlineOnlyNotes = localNotes.filter(
+        (note: any) => !serverNoteIds.has(note.id)
+      );
+
+      let addedCount = 0;
+
+      // Add each offline-only note to the sync queue if not already queued
+      for (const note of offlineOnlyNotes) {
+        // Check if this note is already in the sync queue
+        const existingQueueItem = await offlineDB.syncQueue
+          .where("entityId")
+          .equals(note.id)
+          .first();
+
+        if (!existingQueueItem && note.syncStatus !== "synced") {
+          // Determine the action type based on sync status
+          const action = note.syncStatus === "pending" ? "update" : "create";
+
+          await offlineDB.addToSyncQueue(action, "note", note.id, note);
+          addedCount++;
+
+          console.log(
+            `Added note ${note.id} to sync queue (action: ${action})`
+          );
+        }
+      }
+
+      console.log(`Queued ${addedCount} offline-only notes for sync`);
+
+      // Notify status change to update UI
+      await this.notifyStatusChange();
+
+      return addedCount;
+    } catch (error) {
+      console.error("Error queuing offline-only notes:", error);
+      return 0;
+    }
+  }
+
+  /**
+   * Reset retry counts for all items in sync queue that have reached max retries
+   * This allows conflicted items to be retried
+   */
+  public async resetConflictedItems(): Promise<{
+    resetCount: number;
+    errors: Array<{ entityId: string; error: string }>;
+  }> {
+    if (!offlineDB) return { resetCount: 0, errors: [] };
+
+    try {
+      // Get all items that have reached max retries (conflicts)
+      const conflictedItems = await offlineDB.syncQueue
+        .filter((item: SyncQueue) => item.retryCount >= item.maxRetries)
+        .toArray();
+
+      console.log(`Found ${conflictedItems.length} conflicted items to reset`);
+
+      let resetCount = 0;
+      const errors: Array<{ entityId: string; error: string }> = [];
+
+      for (const item of conflictedItems) {
+        try {
+          // Reset retry count and clear error
+          await offlineDB.syncQueue.update(item.id!, {
+            retryCount: 0,
+            error: undefined,
+          });
+          resetCount++;
+          console.log(
+            `Reset retry count for ${item.entityType} ${item.entityId}`
+          );
+        } catch (error: any) {
+          console.error(
+            `Failed to reset ${item.entityType} ${item.entityId}:`,
+            error
+          );
+          errors.push({
+            entityId: item.entityId,
+            error: error.message || "Failed to reset retry count",
+          });
+        }
+      }
+
+      // Notify status change to update UI
+      await this.notifyStatusChange();
+
+      return { resetCount, errors };
+    } catch (error: any) {
+      console.error("Error resetting conflicted items:", error);
+      return {
+        resetCount: 0,
+        errors: [
+          { entityId: "unknown", error: error.message || "Unknown error" },
+        ],
+      };
+    }
+  }
+
   public destroy() {
     if (this.syncInterval) {
       clearInterval(this.syncInterval);
@@ -577,6 +694,18 @@ export const syncService = {
   clearSyncErrors: async () => {
     if (typeof window === "undefined" || !syncServiceInstance) return;
     return syncServiceInstance.clearSyncErrors();
+  },
+
+  queueOfflineOnlyNotes: async (userId: string) => {
+    if (typeof window === "undefined" || !syncServiceInstance) return 0;
+    return syncServiceInstance.queueOfflineOnlyNotes(userId);
+  },
+
+  resetConflictedItems: async () => {
+    if (typeof window === "undefined" || !syncServiceInstance) {
+      return { resetCount: 0, errors: [] };
+    }
+    return syncServiceInstance.resetConflictedItems();
   },
 
   destroy: () => {

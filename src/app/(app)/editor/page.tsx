@@ -106,7 +106,7 @@ function EditorPageContent() {
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: 0.2, ease: "easeOut" }}
-      className="min-h-screen bg-background flex items-center justify-center px-6 pb-6"
+      className="min-h-screen bg-background flex items-center justify-center px-2 sm:px-6 pb-2 sm:pb-6"
     >
       <NoteEditorSection
         editingNote={editingNote}
