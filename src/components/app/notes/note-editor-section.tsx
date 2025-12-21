@@ -7,6 +7,7 @@ import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
+import Link from "@tiptap/extension-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,7 @@ import {
   Play,
   Pause,
   Check,
+  ArrowLeft,
 } from "lucide-react";
 import styles from "@/components/app/buttons/spacious-ai-button.module.css";
 
@@ -86,15 +88,35 @@ export function NoteEditorSection({
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
       }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
+      TaskList.configure({
+        HTMLAttributes: {
+          class: "task-list-spacing",
+        },
+      }),
+      TaskItem.configure({
+        nested: true,
+        HTMLAttributes: {
+          class: "task-item-spacing",
+        },
+      }),
+      Link.configure({
+        openOnClick: true,
+        autolink: true,
+        defaultProtocol: "https",
+        protocols: ["http", "https", "ftp", "mailto"],
+        HTMLAttributes: {
+          class: "text-blue-500 underline hover:text-blue-700 cursor-pointer",
+          target: "_blank",
+          rel: "noopener noreferrer",
+        },
+      }),
       Placeholder.configure({
         placeholder: "What's on your mind?",
       }),
     ],
     editorProps: {
       attributes: {
-        class: `w-full mx-auto bg-transparent border-none focus:outline-none text-lg text-foreground break-words min-h-[50px] prose prose-lg prose-invert transition-all duration-300 ease-in-out px-3 sm:px-6 py-2 sm:py-4`,
+        class: `w-full mx-auto bg-transparent border-none focus:outline-none text-lg text-foreground break-words min-h-[50px] prose prose-lg prose-invert transition-all duration-300 ease-in-out px-3 sm:px-6 py-2 sm:py-4 [&>p]:leading-6 [&_ul[data-type="taskList"]]:!my-2 [&_li[data-type="taskItem"]]:!my-0.5 [&_li[data-type="taskItem"]]:!flex [&_li[data-type="taskItem"]]:!items-start [&_li[data-type="taskItem"]>p]:!my-0 [&_li[data-type="taskItem"]>label]:!mt-0 [&_li[data-type="taskItem"]>label]:!mr-2 [&_li[data-type="taskItem"]_input[type="checkbox"]]:!mt-0.5 [&_br]:!leading-6`,
       },
     },
     onUpdate: ({ editor }) => {
@@ -334,23 +356,19 @@ export function NoteEditorSection({
       >
         <div className="space-y-8">
           <div id="editor-wrapper" className="relative">
-            {/* Sticky formatting toolbar - only show when expanded */}
+            {/* Sticky header - only show when expanded */}
             {isExpanded && (
               <div className="sticky top-0 z-40 bg-transparent backdrop-blur-none">
-                <div className="flex items-center justify-between px-3 py-2">
-                  {/* Back button (transparent) */}
+                <div className="px-3 py-2 space-y-3">
+                  {/* Back button (whiteboard style) */}
                   <div>
-                    <button
-                      onClick={handleCancel}
-                      aria-label="Back"
-                      className="bg-transparent text-foreground px-2 py-1 rounded hover:bg-muted/10"
-                      title="Back"
-                    >
-                      ← Back
-                    </button>
+                    <ElegantButton onClick={handleCancel}>
+                      <ArrowLeft className="size-4" />
+                      Back
+                    </ElegantButton>
                   </div>
 
-                  {/* Formatting buttons */}
+                  {/* Formatting toolbar - left aligned */}
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => editor?.chain().focus().toggleBold().run()}

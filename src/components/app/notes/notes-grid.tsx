@@ -19,6 +19,7 @@ import {
 import { Search, X, Trash2, Square, Edit, CheckSquare } from "lucide-react";
 import { GitMerge as MergeIcon } from "lucide-react";
 import { OfflineNote } from "@/lib/controllers/offline-db";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface NoteWithTags extends OfflineNote {
   content: string;
@@ -30,6 +31,7 @@ interface NotesGridProps {
   selectedNotes: string[];
   searchQuery: string;
   selectedTags: string[];
+  isLoading?: boolean;
   onNoteClick: (note: NoteWithTags) => void;
   onToggleSelection: (noteId: string) => void;
   onDeleteNote: (noteId: string) => void;
@@ -49,6 +51,7 @@ export function NotesGrid({
   selectedNotes,
   searchQuery,
   selectedTags,
+  isLoading = false,
   onNoteClick,
   onToggleSelection,
   onDeleteNote,
@@ -271,7 +274,39 @@ export function NotesGrid({
           </Masonry>
         </AnimatePresence>
 
-        {notes.length === 0 && (
+        {/* Loading State */}
+        {isLoading && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+            {[...Array(6)].map((_, index) => (
+              <div
+                key={index}
+                className="bg-background border border-border shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border rounded-xl"
+              >
+                <div className="p-2 sm:p-3 md:p-4 space-y-3">
+                  {/* Note content skeleton */}
+                  <div className="space-y-2">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-4/5" />
+                    <Skeleton className="h-4 w-3/5" />
+                    {index % 3 === 0 && <Skeleton className="h-4 w-2/3" />}
+                  </div>
+
+                  {/* Footer skeleton */}
+                  <div className="pt-2 border-t border-border/40 flex items-center justify-between">
+                    <Skeleton className="h-3 w-16" />
+                    <div className="flex gap-1">
+                      <Skeleton className="h-5 w-12 rounded-full" />
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* No Results State */}
+        {!isLoading && notes.length === 0 && (
           <div id="no-results-message" className="text-center py-12 mt-8">
             <Search className="h-12 w-12 mx-auto text-muted-foreground mb-4 opacity-60" />
             <h3 className="text-lg font-medium mb-2">No notes found</h3>

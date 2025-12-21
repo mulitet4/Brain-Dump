@@ -255,6 +255,13 @@ export class OfflineDatabase extends Dexie {
     return note && !note.deletedAt ? note : null;
   }
 
+  // Clear all local notes for a user (for debugging purposes)
+  async clearAllNotesForUser(userId: string) {
+    await this.notes.where("userId").equals(userId).delete();
+    await this.syncQueue.where("entityType").equals("note").delete();
+    return true;
+  }
+
   // Search functionality
   async searchNotes(userId: string, query: string) {
     const searchTerms = query

@@ -64,20 +64,17 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
         // Set up sync status listener
         if (typeof window !== "undefined" && syncService) {
-          const unsubscribe = syncService.onStatusChange((status) => {
+          syncService.onStatusChange((status) => {
             set({ syncStatus: status });
           });
         }
 
-        // Initial data fetch - force cloud sync for authenticated users
-        // The fetchNotes method will use cloud-first when authenticated and online
+        // Initial data fetch - this will now show offline notes first, then sync
         await get().fetchNotes(true);
       },
 
       fetchNotes: async (force = false) => {
         const state = get();
-
-        set({ isLoading: true, error: null });
 
         try {
           // Get user ID - check if it's a real authenticated user (not guest)
@@ -100,22 +97,47 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             userId && userId !== guestId && !userId.startsWith("guest-");
           const isOnline = typeof navigator !== "undefined" && navigator.onLine;
 
-          // CLOUD-FIRST: When authenticated and online, always fetch from cloud first
+          // IMMEDIATE OFFLINE LOAD: Always load offline notes first for instant UI
+          const offlineNotes = await offlineDB.getNotes(userId);
+          const offlineNotesWithTags = offlineNotes.map((note) => ({
+            ...note,
+            tags: note.tags || [],
+          }));
+
+          // Show offline notes immediately if we have them
+          if (offlineNotesWithTags.length > 0) {
+            set({
+              notes: offlineNotesWithTags,
+              isLoading: false,
+              error: null,
+              lastFetched: Date.now(),
+            });
+          } else {
+            // Only show loading state if no offline notes exist
+            set({ isLoading: true, error: null });
+          }
+
+          // BACKGROUND CLOUD SYNC: For authenticated online users, fetch from cloud in background
           if (isAuthenticated && isOnline) {
             try {
+              // Update sync status to show we're syncing
+              set({ syncStatus: { ...state.syncStatus, isSyncing: true } });
+
               const result = await syncService.fetchFromCloudFirst(userId);
 
               if (result) {
                 // Map notes with tags
-                const notesWithTags = result.notes.map((note) => ({
+                const cloudNotesWithTags = result.notes.map((note) => ({
                   ...note,
                   tags: note.tags || [],
                 }));
 
+                // Update with fresh cloud data
                 set({
-                  notes: notesWithTags,
+                  notes: cloudNotesWithTags,
                   isLoading: false,
                   lastFetched: Date.now(),
+                  syncStatus: { ...state.syncStatus, isSyncing: false },
                 });
 
                 // Notify about conflicts if any
@@ -129,35 +151,30 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               }
             } catch (cloudError) {
               console.warn(
-                "Cloud-first fetch failed, falling back to offline:",
+                "Cloud sync failed, keeping offline data:",
                 cloudError
               );
-              // Fall through to offline-first below
+              // Keep offline data, just update sync status
+              set({
+                syncStatus: { ...state.syncStatus, isSyncing: false },
+                isLoading: false,
+              });
             }
+          } else {
+            // For offline/guest users, just use offline data
+            set({
+              notes: offlineNotesWithTags,
+              isLoading: false,
+              lastFetched: Date.now(),
+            });
           }
 
-          // OFFLINE-FIRST: Fallback for guests, offline, or when cloud fetch fails
-          const offlineNotes = await offlineDB.getNotes(userId);
-
-          // Map notes with tags
-          const notesWithTags = offlineNotes.map((note) => ({
-            ...note,
-            tags: note.tags || [],
-          }));
-
-          set({
-            notes: notesWithTags,
-            isLoading: false,
-            lastFetched: Date.now(),
-          });
-
-          // Try to sync with server if online (background operation for authenticated users)
+          // Try additional background sync if needed (for pending operations)
           if (isOnline && isAuthenticated && force) {
             try {
               await syncService.triggerSync();
             } catch (syncError) {
               console.warn("Background sync failed:", syncError);
-              // Don't throw error for sync failures - offline data is still available
             }
           }
         } catch (error) {

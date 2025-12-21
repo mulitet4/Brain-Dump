@@ -41,6 +41,7 @@
     "@react-three/fiber": "8.17.7",
     "@tiptap/core": "2.24.2",
     "@tiptap/extension-bubble-menu": "^3.3.0",
+    "@tiptap/extension-link": "^3.14.0",
     "@tiptap/extension-list": "^3.3.0",
     "@tiptap/extension-placeholder": "2.24.2",
     "@tiptap/extension-task-item": "^3.3.0",

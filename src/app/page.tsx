@@ -511,6 +511,7 @@ function HomePageContent() {
               selectedNotes={selectedNotes}
               searchQuery={searchQuery}
               selectedTags={selectedTags}
+              isLoading={notesLoading}
               onNoteClick={handleNoteClick}
               onToggleSelection={toggleNoteSelection}
               onDeleteNote={(noteId) => {

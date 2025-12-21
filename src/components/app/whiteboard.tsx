@@ -7,6 +7,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
+import Link from "@tiptap/extension-link";
 import { X, Plus, MousePointer2, Check, ArrowLeft } from "lucide-react";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import {
@@ -116,8 +117,28 @@ function NoteEditor({
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
       }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
+      TaskList.configure({
+        HTMLAttributes: {
+          class: "task-list-spacing",
+        },
+      }),
+      TaskItem.configure({
+        nested: true,
+        HTMLAttributes: {
+          class: "task-item-spacing",
+        },
+      }),
+      Link.configure({
+        openOnClick: true,
+        autolink: true,
+        defaultProtocol: "https",
+        protocols: ["http", "https", "ftp", "mailto"],
+        HTMLAttributes: {
+          class: "text-blue-500 underline hover:text-blue-700 cursor-pointer",
+          target: "_blank",
+          rel: "noopener noreferrer",
+        },
+      }),
       Placeholder.configure({
         placeholder: "Write something...",
       }),
@@ -126,7 +147,7 @@ function NoteEditor({
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm dark:prose-invert focus:outline-none w-full h-full overflow-y-auto pt-1 pb-2 px-4 text-foreground",
+          'prose prose-sm dark:prose-invert focus:outline-none w-full h-full overflow-y-auto mt-2 pb-2 px-4 text-foreground [&>p]:leading-6 [&_ul[data-type="taskList"]]:!my-2 [&_li[data-type="taskItem"]]:!my-0.5 [&_li[data-type="taskItem"]>p]:!my-0 [&_br]:!leading-6',
       },
     },
     onUpdate: ({ editor }) => {
@@ -470,11 +491,8 @@ export function Whiteboard({
       if (!isCanvasOrContainer || e.shiftKey) return;
 
       const rect = canvasRef.current!.getBoundingClientRect();
-      // Account for pt-14 (56px) padding on the canvas element
-      // The notes container starts 56px below the canvas top
-      const TOOLBAR_HEIGHT = 56;
       const x = e.clientX - rect.left - canvasOffset.x;
-      const y = e.clientY - rect.top - canvasOffset.y - TOOLBAR_HEIGHT;
+      const y = e.clientY - rect.top - canvasOffset.y;
 
       setIsSelecting(true);
       setSelectionRect({
@@ -497,10 +515,8 @@ export function Whiteboard({
       if (!canvasRef.current) return;
 
       const rect = canvasRef.current.getBoundingClientRect();
-      // Account for pt-14 (56px) padding on the canvas element
-      const TOOLBAR_HEIGHT = 56;
       const currentX = e.clientX - rect.left - canvasOffset.x;
-      const currentY = e.clientY - rect.top - canvasOffset.y - TOOLBAR_HEIGHT;
+      const currentY = e.clientY - rect.top - canvasOffset.y;
 
       // Calculate rectangle that handles dragging in any direction
       const x = Math.min(currentX, selectionRect.startX);
