@@ -17,9 +17,11 @@ import {
   Sparkles,
   Crown,
   Zap,
+  Palette,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ThemeToggle } from "@/components/app/theme-toggle";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -592,6 +594,30 @@ export default function SettingsPage() {
                 Unable to load usage data
               </p>
             )}
+          </CardContent>
+        </Card>
+
+        {/* Preferences Section */}
+        <Card className="card-style">
+          <CardHeader>
+            <CardTitle className="instrument-serif-regular flex items-center gap-2">
+              <Palette className="h-5 w-5" />
+              Preferences
+            </CardTitle>
+            <CardDescription>Customize your app experience</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-medium text-sm">Theme</h4>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Choose your preferred color theme
+                  </p>
+                </div>
+                <ThemeToggle />
+              </div>
+            </div>
           </CardContent>
         </Card>
       </div>

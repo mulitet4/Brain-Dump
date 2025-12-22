@@ -11,14 +11,27 @@
   transform: scale(0.7);
   opacity: 0;
   filter: blur(25px);
+  transition: all 0.4s ease-in-out;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Light mode glow */
+.wrapper::before {
+  background: radial-gradient(
+    circle,
+    rgba(0, 0, 0, 0.15) 0%,
+    rgba(0, 0, 0, 0) 60%
+  );
+}
+
+/* Dark mode glow */
+:global(.dark) .wrapper::before {
   background: radial-gradient(
     circle,
     rgba(255, 255, 255, 0.25) 0%,
     rgba(255, 255, 255, 0) 60%
   );
-  transition: all 0.4s ease-in-out;
-  pointer-events: none;
-  z-index: 0;
 }
 
 .wrapper:hover::before {
@@ -49,13 +62,25 @@
   border-radius: 18px;
   color: hsl(var(--foreground));
   transition: all 0.3s ease;
-  box-shadow: inset 0px 0px 5px rgba(255, 255, 255, 0.66),
-    inset 0px 35px 30px #000, 0px 5px 10px rgba(0, 0, 0, 0.8);
-  text-shadow: 1px 1px 1px #000;
   white-space: nowrap;
   text-overflow: ellipsis;
   max-width: 90vw;
   min-width: min-content;
+}
+
+/* Light mode shadows */
+.button {
+  box-shadow: inset 0px 0px 5px rgba(0, 0, 0, 0.15),
+    inset 0px 35px 30px rgba(255, 255, 255, 0.8),
+    0px 5px 10px rgba(0, 0, 0, 0.2);
+  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.1);
+}
+
+/* Dark mode shadows */
+:global(.dark) .button {
+  box-shadow: inset 0px 0px 5px rgba(255, 255, 255, 0.66),
+    inset 0px 35px 30px #000, 0px 5px 10px rgba(0, 0, 0, 0.8);
+  text-shadow: 1px 1px 1px #000;
 }
 
 /* Responsive font sizing */
@@ -73,7 +98,15 @@
   }
 }
 
+/* Light mode active state */
 .wrapper:active .button {
+  box-shadow: inset 0px 0px 5px rgba(0, 0, 0, 0.15),
+    inset 0px 35px 30px rgba(255, 255, 255, 0.8);
+  margin-top: 3px;
+}
+
+/* Dark mode active state */
+:global(.dark) .wrapper:active .button {
   box-shadow: inset 0px 0px 5px rgba(255, 255, 255, 0.66),
     inset 0px 35px 30px #000;
   margin-top: 3px;

@@ -4,14 +4,68 @@
 
 @layer base {
   :root {
+    /* Light theme colors - Black and White themed with softer whites */
+    --background: 0 0% 98%;
+    --foreground: 0 0% 5%;
+    --card: 0 0% 97%;
+    --card-foreground: 0 0% 5%;
+    --popover: 0 0% 97%;
+    --popover-foreground: 0 0% 5%;
+    --primary: 0 0% 5%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 0 0% 92%;
+    --secondary-foreground: 0 0% 10%;
+    --muted: 0 0% 92%;
+    --muted-foreground: 0 0% 40%;
+    --accent: 0 0% 92%;
+    --accent-foreground: 0 0% 10%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 78%;
+    --input: 0 0% 85%;
+    --ring: 0 0% 10%;
+    --chart-1: 0 0% 20%;
+    --chart-2: 0 0% 30%;
+    --chart-3: 0 0% 40%;
+    --chart-4: 0 0% 50%;
+    --chart-5: 0 0% 60%;
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 0 0% 0%;
+    --sidebar-primary: 0 0% 0%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 0 0% 96%;
+    --sidebar-accent-foreground: 0 0% 0%;
+    --sidebar-border: 0 0% 90%;
+    --sidebar-ring: 0 0% 0%;
+    --font-sans: "Calibri", monospace;
+    --font-serif: Geist Mono, monospace;
+    --font-mono: Geist Mono, monospace;
+    --radius: 0rem;
+    --shadow-2xs: 0px 1px 0px 0px hsl(0 0% 0% / 0.05);
+    --shadow-xs: 0px 1px 0px 0px hsl(0 0% 0% / 0.05);
+    --shadow-sm: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
+      0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+    --shadow: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
+      0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+    --shadow-md: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
+      0px 2px 4px -1px hsl(0 0% 0% / 0.1);
+    --shadow-lg: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
+      0px 4px 6px -1px hsl(0 0% 0% / 0.1);
+    --shadow-xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
+      0px 8px 10px -1px hsl(0 0% 0% / 0.15);
+    --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.05);
+  }
+
+  .dark {
+    /* Dark theme colors - Black and White themed */
     --background: 0 0% 3.9216%;
     --foreground: 0 0% 98.0392%;
     --card: 0 0% 9.8039%;
     --card-foreground: 0 0% 98.0392%;
     --popover: 0 0% 14.902%;
     --popover-foreground: 0 0% 98.0392%;
-    --primary: 0 0% 45.098%;
-    --primary-foreground: 0 0% 98.0392%;
+    --primary: 0 0% 98.0392%;
+    --primary-foreground: 0 0% 3.9216%;
     --secondary: 0 0% 14.902%;
     --secondary-foreground: 0 0% 98.0392%;
     --muted: 0 0% 14.902%;
@@ -22,38 +76,35 @@
     --destructive-foreground: 0 0% 14.902%;
     --border: 0 0% 21.9608%;
     --input: 0 0% 32.1569%;
-    --ring: 0 0% 45.098%;
-    --chart-1: 0 0% 45.098%;
-    --chart-2: 0 0% 45.098%;
-    --chart-3: 0 0% 45.098%;
-    --chart-4: 0 0% 45.098%;
-    --chart-5: 0 0% 45.098%;
+    --ring: 0 0% 98.0392%;
+    --chart-1: 0 0% 80%;
+    --chart-2: 0 0% 70%;
+    --chart-3: 0 0% 60%;
+    --chart-4: 0 0% 50%;
+    --chart-5: 0 0% 40%;
     --sidebar: 0 0% 9.0196%;
     --sidebar-foreground: 0 0% 98.0392%;
     --sidebar-primary: 0 0% 98.0392%;
     --sidebar-primary-foreground: 0 0% 9.0196%;
     --sidebar-accent: 0 0% 14.902%;
     --sidebar-accent-foreground: 0 0% 98.0392%;
-    --sidebar-border: 0 0% 100%;
+    --sidebar-border: 0 0% 21.9608%;
     --sidebar-ring: 0 0% 32.1569%;
-    --font-sans: "Calibri", monospace;
-    --font-serif: Geist Mono, monospace;
-    --font-mono: Geist Mono, monospace;
-    --radius: 0rem;
-    --shadow-2xs: 0px 1px 0px 0px hsl(0 0% 0% / 0);
-    --shadow-xs: 0px 1px 0px 0px hsl(0 0% 0% / 0);
-    --shadow-sm: 0px 1px 0px 0px hsl(0 0% 0% / 0),
-      0px 1px 2px -1px hsl(0 0% 0% / 0);
-    --shadow: 0px 1px 0px 0px hsl(0 0% 0% / 0),
-      0px 1px 2px -1px hsl(0 0% 0% / 0);
-    --shadow-md: 0px 1px 0px 0px hsl(0 0% 0% / 0),
-      0px 2px 4px -1px hsl(0 0% 0% / 0);
-    --shadow-lg: 0px 1px 0px 0px hsl(0 0% 0% / 0),
-      0px 4px 6px -1px hsl(0 0% 0% / 0);
-    --shadow-xl: 0px 1px 0px 0px hsl(0 0% 0% / 0),
-      0px 8px 10px -1px hsl(0 0% 0% / 0);
-    --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0);
+    --shadow-2xs: 0px 1px 0px 0px hsl(0 0% 100% / 0.02);
+    --shadow-xs: 0px 1px 0px 0px hsl(0 0% 100% / 0.02);
+    --shadow-sm: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+      0px 1px 2px -1px hsl(0 0% 100% / 0.05);
+    --shadow: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+      0px 1px 2px -1px hsl(0 0% 100% / 0.05);
+    --shadow-md: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+      0px 2px 4px -1px hsl(0 0% 100% / 0.05);
+    --shadow-lg: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+      0px 4px 6px -1px hsl(0 0% 100% / 0.05);
+    --shadow-xl: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+      0px 8px 10px -1px hsl(0 0% 100% / 0.08);
+    --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 100% / 0.02);
   }
+
   * {
     font-family: var(--font-mono);
     @apply border-border;
