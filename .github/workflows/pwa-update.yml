@@ -1,0 +1,111 @@
+# PWA Auto-Update Workflow
+# This workflow ensures PWA updates are properly triggered on deployment
+
+name: PWA Auto-Update
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+          cache: "yarn"
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build application
+        run: yarn build
+        env:
+          # Ensure fresh build timestamp for PWA updates
+          NEXT_PUBLIC_APP_VERSION: ${{ github.sha }}
+
+      - name: Check service worker generation
+        run: |
+          if [ -f "public/sw.js" ]; then
+            echo "✅ Service worker generated successfully"
+            echo "Service worker size: $(wc -c < public/sw.js) bytes"
+            
+            # Check if manifest is included
+            if grep -q "WB_MANIFEST" public/sw.js; then
+              echo "✅ Workbox manifest included in service worker"
+            else
+              echo "⚠️  Workbox manifest not found in service worker"
+            fi
+          else
+            echo "❌ Service worker not generated"
+            exit 1
+          fi
+
+      - name: Validate PWA manifest
+        run: |
+          if [ -f "public/manifest.json" ]; then
+            echo "✅ PWA manifest exists"
+            
+            # Basic manifest validation
+            node -e "
+              const fs = require('fs');
+              try {
+                const manifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf8'));
+                if (!manifest.name || !manifest.start_url) {
+                  throw new Error('Invalid manifest: missing required fields');
+                }
+                console.log('✅ PWA manifest is valid');
+                console.log('App name:', manifest.name);
+                console.log('Start URL:', manifest.start_url);
+                console.log('Icons:', manifest.icons?.length || 0, 'icons');
+              } catch (error) {
+                console.error('❌ PWA manifest validation failed:', error.message);
+                process.exit(1);
+              }
+            "
+          else
+            echo "❌ PWA manifest not found"
+            exit 1
+          fi
+
+      - name: Cache service worker version
+        run: |
+          # Create a simple version file that can be used to detect updates
+          echo "${{ github.sha }}" > public/version.txt
+          echo "Generated version file with commit: ${{ github.sha }}"
+
+  # Additional job for Vercel deployment (optional)
+  deploy-preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Comment on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr_number = context.payload.pull_request.number;
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr_number,
+              body: `🔄 **PWA Update Ready**
+              
+              This PR includes PWA updates that will be automatically applied:
+              - Service worker will be updated with new build
+              - App version: \`${{ github.sha }}\`
+              - Users will receive update notifications
+              
+              After merging, the PWA will automatically update on user devices within 30 minutes.`
+            });

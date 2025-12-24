@@ -11,6 +11,7 @@ const nextConfig = {
   },
   env: {
     NEXT_PUBLIC_APP_VERSION: BUILD_TIMESTAMP,
+    NEXT_PUBLIC_SW_UPDATE_CHECK_INTERVAL: "1800000", // 30 minutes in ms
   },
   async headers() {
     return [
@@ -29,6 +30,23 @@ const nextConfig = {
       },
       {
         source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Pragma",
+            value: "no-cache",
+          },
+          {
+            key: "Expires",
+            value: "0",
+          },
+        ],
+      },
+      {
+        source: "/sw-src.js",
         headers: [
           {
             key: "Cache-Control",
@@ -55,13 +73,49 @@ const nextConfig = {
 
 const pwaConfig = {
   dest: "public",
-  // Explicitly disable in development mode to prevent caching issues
+  // Disable in development mode to prevent caching issues
   disable: process.env.NODE_ENV === "development",
   register: false, // We're manually registering in the PWARegister component
   skipWaiting: true,
   swSrc: "public/sw-src.js", // Source service worker file
   sw: "sw.js", // Output service worker file name
-  // Exclude manifest files that cause issues with app router
+  // Improve update detection by including build timestamp
+  buildExcludes: [
+    /.*\.map$/,
+    /server\/.*$/,
+    /static\/chunks\/pages\/.*$/,
+    /^build-manifest\.json$/,
+    /^react-loadable-manifest\.json$/,
+  ],
+  // Additional runtime caching for better offline experience
+  runtimeCaching: [
+    {
+      urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+      handler: "CacheFirst",
+      options: {
+        cacheName: "google-fonts-cache",
+        expiration: {
+          maxEntries: 10,
+          maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
+        },
+        cacheKeyWillBeUsed: async ({ request }) => {
+          return `${request.url}?v=${BUILD_TIMESTAMP}`;
+        },
+      },
+    },
+    {
+      urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+      handler: "CacheFirst",
+      options: {
+        cacheName: "gstatic-fonts-cache",
+        expiration: {
+          maxEntries: 10,
+          maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
+        },
+      },
+    },
+  ],
+  // Exclude files that shouldn't be precached
   exclude: [
     // add buildExcludes here
     ({ asset, compilation }) => {
@@ -88,6 +142,8 @@ const pwaConfig = {
   ],
   dynamicStartUrl: false,
   scope: "/",
+  // Enable for better update detection
+  cleanupOutdatedCaches: true,
 };
 
 export default withPWA(pwaConfig)(nextConfig);

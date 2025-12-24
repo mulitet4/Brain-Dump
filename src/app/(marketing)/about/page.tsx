@@ -9,6 +9,7 @@ import Image from "next/image";
 import ProductCard from "@/components/landing/product-card";
 import ParticleGlobe from "@/components/landing/particle-globe";
 import InstallPWAButton from "@/components/app/install-pwa-button";
+import { motion } from "framer-motion";
 import {
   Stars,
   Pencil,
@@ -30,7 +31,13 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-transparent text-foreground max-w-6xl m-auto font-sans">
+    <motion.div
+      className="min-h-screen bg-transparent text-foreground max-w-6xl m-auto font-sans"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -20 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+    >
       {/* Hero Grid */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 p-6">
         {/* Main Hero */}
@@ -351,6 +358,6 @@ export default function HomePage() {
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

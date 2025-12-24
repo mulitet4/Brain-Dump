@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { motion } from "framer-motion";
 import { Whiteboard } from "@/components/app/whiteboard";
 import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
 import {
@@ -80,7 +81,13 @@ export default function WhiteboardPage() {
   };
 
   return (
-    <div className="h-screen w-screen">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+      className="h-screen w-screen"
+    >
       <Whiteboard isOpen={true} onClose={handleClose} onSave={handleSave} />
       <LoginPromptDialog
         open={showLoginPrompt}
@@ -89,6 +96,6 @@ export default function WhiteboardPage() {
         onGoToLogin={handleGoToLogin}
         context="whiteboard"
       />
-    </div>
+    </motion.div>
   );
 }

@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import { motion } from "framer-motion";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 import { OfflineNote } from "@/lib/controllers/offline-db";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -458,7 +459,12 @@ function HomePageContent() {
   }
 
   return (
-    <div>
+    <motion.div
+      initial={{ opacity: 0, scale: 0.98 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+    >
       <div className="min-h-screen bg-background flex flex-col">
         {/* Header */}
         <MainHeader
@@ -579,7 +585,7 @@ function HomePageContent() {
           setShowDeleteDialog(false);
         }}
       />
-    </div>
+    </motion.div>
   );
 }
 

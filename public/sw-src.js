@@ -19,15 +19,18 @@ if (
   // Configuration
   workbox.core.setCacheNameDetails({
     prefix: "brain-dump",
-    suffix: "v1",
+    suffix: "v2", // Increment version for deployment detection
   });
 
-  // Skip waiting and activate immediately
+  // Skip waiting and activate immediately for faster updates
   self.skipWaiting();
   workbox.core.clientsClaim();
 
-  // Use the manifest for precaching
-  workbox.precaching.precacheAndRoute(manifest);
+  // Use the manifest for precaching with enhanced update detection
+  workbox.precaching.precacheAndRoute(manifest, {
+    // Clean up outdated precaches
+    cleanupOutdatedCaches: true,
+  });
 
   // Cache static assets
   workbox.routing.registerRoute(
@@ -158,12 +161,23 @@ if (
 // Listen for messages from the client
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
+    console.log("Received SKIP_WAITING message, activating new service worker");
     self.skipWaiting();
+  }
+
+  // Handle update check requests
+  if (event.data && event.data.type === "CHECK_FOR_UPDATE") {
+    event.ports[0].postMessage({
+      type: "UPDATE_CHECK_COMPLETE",
+      hasUpdate: false, // This will be determined by the registration update
+    });
   }
 });
 
-// Skip waiting and activate immediately when new service worker is installed
+// Enhanced install event with better update detection
 self.addEventListener("install", (event) => {
+  console.log("Service Worker installing...");
+
   // Don't pre-cache on localhost
   if (
     self.location.hostname === "localhost" ||
@@ -173,27 +187,36 @@ self.addEventListener("install", (event) => {
     return;
   }
 
-  // Pre-cache critical assets
+  // Pre-cache critical assets for faster startup
   event.waitUntil(
-    caches.open("brain-dump-precache-v1").then((cache) => {
-      return cache.addAll([
-        "/icons/icon-72x72.png",
-        "/icons/icon-96x96.png",
-        "/icons/icon-128x128.png",
-        "/icons/icon-144x144.png",
-        "/icons/icon-152x152.png",
-        "/icons/icon-192x192.png",
-        "/icons/icon-384x384.png",
-        "/icons/icon-512x512.png",
-        "/manifest.json",
-      ]);
-    })
+    caches
+      .open("brain-dump-precache-v2")
+      .then((cache) => {
+        return cache.addAll([
+          "/",
+          "/manifest.json",
+          "/icons/icon-72x72.png",
+          "/icons/icon-96x96.png",
+          "/icons/icon-128x128.png",
+          "/icons/icon-144x144.png",
+          "/icons/icon-152x152.png",
+          "/icons/icon-192x192.png",
+          "/icons/icon-384x384.png",
+          "/icons/icon-512x512.png",
+        ]);
+      })
+      .then(() => {
+        console.log("Critical assets pre-cached successfully");
+        // Skip waiting to activate immediately
+        return self.skipWaiting();
+      })
   );
-  self.skipWaiting();
 });
 
-// Claim clients when the service worker activates
+// Enhanced activation with thorough cache cleanup
 self.addEventListener("activate", (event) => {
+  console.log("Service Worker activating...");
+
   // Skip cache cleanup on localhost
   if (
     self.location.hostname === "localhost" ||
@@ -202,21 +225,39 @@ self.addEventListener("activate", (event) => {
     return clients.claim();
   }
 
-  // Clean up any old caches
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => {
+    Promise.all([
+      // Clean up old caches
+      caches.keys().then((cacheNames) => {
         return Promise.all(
-          keys
-            .filter(
-              (key) => key.startsWith("brain-dump-") && !key.includes("-v1")
-            )
-            .map((key) => caches.delete(key))
+          cacheNames
+            .filter((cacheName) => {
+              // Remove old brain-dump caches that don't match current version
+              return (
+                cacheName.startsWith("brain-dump-") &&
+                !cacheName.includes("-v2")
+              );
+            })
+            .map((cacheName) => {
+              console.log("Deleting old cache:", cacheName);
+              return caches.delete(cacheName);
+            })
         );
-      })
-      .then(() => {
-        return clients.claim();
-      })
+      }),
+      // Claim all clients immediately
+      clients.claim().then(() => {
+        console.log("Service Worker activated and claimed all clients");
+
+        // Notify all clients about the activation
+        return clients.matchAll().then((clients) => {
+          clients.forEach((client) => {
+            client.postMessage({
+              type: "SW_ACTIVATED",
+              isUpdate: true,
+            });
+          });
+        });
+      }),
+    ])
   );
 });

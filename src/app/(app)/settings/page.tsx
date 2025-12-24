@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { useSession, signIn } from "next-auth/react";
 import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
 import {
   ArrowLeft,
   Calendar,
@@ -22,6 +23,7 @@ import {
 import { toast } from "sonner";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { ThemeToggle } from "@/components/app/theme-toggle";
+import PWASettings from "@/components/app/pwa-settings";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -352,7 +354,13 @@ export default function SettingsPage() {
   // Show login prompt if user is not authenticated
   if (status === "unauthenticated" || !session) {
     return (
-      <div className="space-y-6">
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -20 }}
+        transition={{ duration: 0.3, ease: "easeOut" }}
+        className="space-y-6"
+      >
         {/* Back button */}
         <div className="mb-4">
           <ElegantButton
@@ -383,12 +391,18 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         </div>
-      </div>
+      </motion.div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -20 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+      className="space-y-6"
+    >
       {/* Back button */}
       <div className="mb-4">
         <ElegantButton
@@ -620,6 +634,9 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* PWA Updates Section */}
+        <PWASettings />
       </div>
 
       {/* Billing Section */}
@@ -790,6 +807,6 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </motion.div>
   );
 }

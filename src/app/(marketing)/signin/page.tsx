@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { UserCircle, Lock, AlertCircle, ArrowLeft } from "lucide-react";
 import { siteConfig } from "@/lib/config";
+import { motion } from "framer-motion";
 import {
   Card,
   CardHeader,
@@ -33,7 +34,13 @@ export default function SigninPage() {
   }, [status, session, router]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <motion.div
+      className="min-h-screen bg-background text-foreground flex flex-col"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -20 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+    >
       {/* Back button - positioned absolutely to not affect centering */}
       <div className="absolute top-6 left-6 z-10">
         <ElegantButton
@@ -86,6 +93,6 @@ export default function SigninPage() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </motion.div>
   );
 }

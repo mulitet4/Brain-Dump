@@ -32,6 +32,8 @@ import {
   Pause,
   Check,
   ArrowLeft,
+  List,
+  CheckSquare,
 } from "lucide-react";
 import styles from "@/components/app/buttons/spacious-ai-button.module.css";
 
@@ -354,12 +356,12 @@ export function NoteEditorSection({
           isExpanded ? "max-w-4xl min-h-[80vh]" : "max-w-md max-h-[60px]"
         }`}
       >
-        <div className="space-y-8">
+        <div className="space-y-4">
           <div id="editor-wrapper" className="relative">
             {/* Sticky header - only show when expanded */}
             {isExpanded && (
-              <div className="sticky top-0 z-40 bg-transparent backdrop-blur-none">
-                <div className="px-3 py-2 space-y-3">
+              <div className="sticky top-0 z-40 bg-background mb-4">
+                <div className="px-3 py-3 space-y-3">
                   {/* Back button (whiteboard style) */}
                   <div>
                     <ElegantButton onClick={handleCancel}>
@@ -446,7 +448,7 @@ export function NoteEditorSection({
                       }`}
                       title="Bullet List"
                     >
-                      • List
+                      <List className="h-4 w-4" />
                     </button>
 
                     <button
@@ -459,7 +461,7 @@ export function NoteEditorSection({
                       }`}
                       title="Task List"
                     >
-                      ☐ Tasks
+                      <CheckSquare className="h-4 w-4" />
                     </button>
                   </div>
                 </div>

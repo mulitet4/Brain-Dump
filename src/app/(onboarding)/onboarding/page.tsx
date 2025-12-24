@@ -3,6 +3,7 @@
 import { useSession } from "next-auth/react";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
 import {
   Briefcase,
   GraduationCap,
@@ -126,7 +127,13 @@ const Onboarding = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <motion.div
+      className="min-h-screen bg-background flex items-center justify-center p-4"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -20 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+    >
       <div className="w-full max-w-5xl">
         {/* Progress bar */}
         <div className="mb-8 flex items-center justify-center gap-2">
@@ -298,7 +305,7 @@ const Onboarding = () => {
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 };
 
