@@ -23,7 +23,6 @@ import {
 import { toast } from "sonner";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { ThemeToggle } from "@/components/app/theme-toggle";
-import PWASettings from "@/components/app/pwa-settings";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -634,9 +633,6 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
-
-        {/* PWA Updates Section */}
-        <PWASettings />
       </div>
 
       {/* Billing Section */}

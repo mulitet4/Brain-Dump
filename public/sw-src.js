@@ -10,9 +10,6 @@ if (
   self.location.hostname === "localhost" ||
   self.location.hostname === "127.0.0.1"
 ) {
-  console.log(
-    "Service Worker disabled on localhost to avoid conflicts with hot reloading"
-  );
   self.skipWaiting();
   self.clients.claim();
 } else if (workbox) {
@@ -203,8 +200,6 @@ self.addEventListener("message", (event) => {
 
 // Enhanced install event with better update detection
 self.addEventListener("install", (event) => {
-  console.log("Service Worker installing...");
-
   // Don't pre-cache on localhost
   if (
     self.location.hostname === "localhost" ||
@@ -233,7 +228,6 @@ self.addEventListener("install", (event) => {
         ]);
       })
       .then(() => {
-        console.log("Critical assets pre-cached successfully");
         // Skip waiting to activate immediately
         return self.skipWaiting();
       })
@@ -242,8 +236,6 @@ self.addEventListener("install", (event) => {
 
 // Enhanced activation with thorough cache cleanup
 self.addEventListener("activate", (event) => {
-  console.log("Service Worker activating...");
-
   // Skip cache cleanup on localhost
   if (
     self.location.hostname === "localhost" ||
@@ -266,15 +258,12 @@ self.addEventListener("activate", (event) => {
               );
             })
             .map((cacheName) => {
-              console.log("Deleting old cache:", cacheName);
               return caches.delete(cacheName);
             })
         );
       }),
       // Claim all clients immediately
       clients.claim().then(() => {
-        console.log("Service Worker activated and claimed all clients");
-
         // Notify all clients about the activation
         return clients.matchAll().then((clients) => {
           clients.forEach((client) => {

@@ -4,7 +4,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { poppins, geistMono } from "@/lib/utils";
 import { Analytics } from "@vercel/analytics/react";
 import PWARegister from "@/components/app/pwa-register-workbox";
-import PWAUpdateNotification from "@/components/app/pwa-update-notification";
 
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
@@ -106,7 +105,6 @@ export default function RootLayout({
           </NextAuthProvider>
         </ThemeProvider>
         <PWARegister />
-        <PWAUpdateNotification />
         <Analytics />
       </body>
     </html>

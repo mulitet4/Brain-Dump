@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { toast } from "sonner";
 import { Workbox } from "workbox-window";
 
 // Add TypeScript type for workbox
@@ -30,9 +29,6 @@ export default function PWARegister() {
       window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1"
     ) {
-      console.log(
-        "PWA registration skipped on localhost to avoid conflicts with hot reloading"
-      );
       return;
     }
 
@@ -51,9 +47,8 @@ export default function PWARegister() {
           if (isAutoUpdating.current) return;
 
           isAutoUpdating.current = true;
-          console.log("🔄 Auto-updating app to latest version silently...");
 
-          // Store update info for debugging
+          // Store update info for debugging (optional, can be removed if not needed)
           localStorage.setItem("sw-updating", "true");
           localStorage.setItem(
             "sw-last-update-install",
@@ -65,18 +60,13 @@ export default function PWARegister() {
 
           // Small delay to ensure activation, then reload
           setTimeout(() => {
-            console.log("🔄 Reloading app with new version...");
             window.location.reload();
           }, 1500);
         };
 
         // Enhanced update detection with fully automatic updates
         wb.addEventListener("waiting", (event) => {
-          console.log(
-            "🔄 New service worker waiting to activate - Auto-updating..."
-          );
-
-          // Store update info in localStorage for debugging
+          // Store update info in localStorage for debugging (optional)
           localStorage.setItem("sw-update-available", "true");
           localStorage.setItem(
             "sw-last-update-detected",
@@ -95,10 +85,9 @@ export default function PWARegister() {
               await navigator.serviceWorker.getRegistration();
             if (registration) {
               await registration.update();
-              console.log("Checked for service worker updates");
             }
           } catch (error) {
-            console.warn("Failed to check for updates:", error);
+            // Silent fail
           }
         };
 
@@ -132,18 +121,7 @@ export default function PWARegister() {
 
         // Enhanced service worker activation
         wb.addEventListener("activated", (event) => {
-          console.log("Service worker activated");
           if (event.isUpdate) {
-            console.log("App updated to new version");
-
-            // Show success notification if not auto-updating
-            if (!isAutoUpdating.current) {
-              toast.success("App updated successfully!", {
-                description: "You're now using the latest version.",
-                duration: 3000,
-              });
-            }
-
             isAutoUpdating.current = false;
             window.location.reload();
           }
@@ -151,7 +129,7 @@ export default function PWARegister() {
 
         // When there's an error during registration
         wb.addEventListener("redundant", (event) => {
-          console.warn("Service worker registration became redundant");
+          // Silent - do nothing
         });
 
         // Handle controller change (reload the page once)
@@ -166,12 +144,11 @@ export default function PWARegister() {
 
         // Register the service worker
         await wb.register();
-        console.info("Service worker registered successfully");
 
         // Start periodic update checking
         startUpdateChecking();
       } catch (error) {
-        console.error("Service worker registration failed:", error);
+        // Silent fail - service worker registration failed
       }
     };
 
