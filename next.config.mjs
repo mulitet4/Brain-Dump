@@ -87,34 +87,6 @@ const pwaConfig = {
     /^build-manifest\.json$/,
     /^react-loadable-manifest\.json$/,
   ],
-  // Additional runtime caching for better offline experience
-  runtimeCaching: [
-    {
-      urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "google-fonts-cache",
-        expiration: {
-          maxEntries: 10,
-          maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
-        },
-        cacheKeyWillBeUsed: async ({ request }) => {
-          return `${request.url}?v=${BUILD_TIMESTAMP}`;
-        },
-      },
-    },
-    {
-      urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "gstatic-fonts-cache",
-        expiration: {
-          maxEntries: 10,
-          maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
-        },
-      },
-    },
-  ],
   // Exclude files that shouldn't be precached
   exclude: [
     // add buildExcludes here

@@ -75,6 +75,33 @@ if (
     })
   );
 
+  // Cache Google Fonts
+  workbox.routing.registerRoute(
+    ({ url }) => url.origin === "https://fonts.googleapis.com",
+    new workbox.strategies.CacheFirst({
+      cacheName: "google-fonts-stylesheets",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 10,
+          maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
+        }),
+      ],
+    })
+  );
+
+  workbox.routing.registerRoute(
+    ({ url }) => url.origin === "https://fonts.gstatic.com",
+    new workbox.strategies.CacheFirst({
+      cacheName: "google-fonts-webfonts",
+      plugins: [
+        new workbox.expiration.ExpirationPlugin({
+          maxEntries: 30,
+          maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
+        }),
+      ],
+    })
+  );
+
   // Cache app routes specifically
   workbox.routing.registerRoute(
     ({ url }) =>

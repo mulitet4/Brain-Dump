@@ -3,7 +3,6 @@ import Link from "next/link";
 import { getAllPosts } from "@/lib/controllers/mdx";
 import { formatDate } from "@/lib/utils";
 import Image from "next/image";
-import { motion } from "framer-motion";
 
 export const metadata: Metadata = {
   title: "Blog",
@@ -14,13 +13,7 @@ export default async function BlogPage() {
   const posts = await getAllPosts();
 
   return (
-    <motion.div
-      className="container py-12"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
-      transition={{ duration: 0.3, ease: "easeOut" }}
-    >
+    <div className="container py-12">
       <div className="flex flex-col items-start gap-4 md:flex-row md:justify-between md:gap-8">
         <div className="flex-1 space-y-4">
           <h1 className="inline-block text-4xl font-bold tracking-tight lg:text-5xl">
@@ -68,6 +61,6 @@ export default async function BlogPage() {
       ) : (
         <p>No posts published.</p>
       )}
-    </motion.div>
+    </div>
   );
 }
