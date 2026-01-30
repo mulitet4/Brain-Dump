@@ -1,7 +1,5 @@
 "use client";
 
-export const dynamic = "force-dynamic";
-
 import {
   useState,
   useEffect,
@@ -18,18 +16,25 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { motion } from "framer-motion";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
+import { useUnifiedSearchStore } from "@/lib/stores/unified-search-store";
+import { useWhiteboardStore } from "@/lib/stores/whiteboard-store";
+import { useJournalStore } from "@/lib/stores/journal-store";
+import { useDailyTasksStore } from "@/lib/stores/daily-tasks-store";
 import { OfflineNote } from "@/lib/controllers/offline-db";
+import { SearchableItem } from "@/lib/types/search";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LayoutGrid, Mic } from "lucide-react";
+import { LayoutGrid, Mic, ListTodo, BookOpen } from "lucide-react";
 
 // Component imports
 import { MainHeader } from "@/components/app/main-header";
 import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
 import { NotesGrid } from "@/components/app/notes/notes-grid";
+import { UnifiedSearchGrid } from "@/components/app/notes/unified-search-grid";
 import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
 import { MergeNotesDialog } from "@/components/app/dialogs/merge-notes-dialog";
 import { DeleteNoteDialog } from "@/components/app/dialogs/delete-note-dialog";
 import { NotePreviewDialog } from "@/components/app/dialogs/note-preview-dialog";
+import { SplashScreen } from "@/components/app/splash-screen";
 
 interface NoteWithTags extends OfflineNote {
   content: string;
@@ -44,10 +49,17 @@ function HomePageContent() {
   // Prefetch editor page for instant navigation
   useEffect(() => {
     router.prefetch("/editor");
+    router.prefetch("/whiteboard");
+    router.prefetch("/journal");
+    router.prefetch("/daily-tasks");
   }, [router]);
 
   // Core state
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
+  // Only show initial loading if this is a true first load (no cached data)
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  // Track if we've completed at least one data fetch this session
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   // UI States
   const [isSearchMode, setIsSearchMode] = useState(false);
@@ -81,6 +93,19 @@ function HomePageContent() {
     getNoteById,
   } = useOfflineNotesStore();
 
+  // Unified search store
+  const {
+    results: searchResults,
+    isSearching,
+    search: performSearch,
+    clearSearch,
+  } = useUnifiedSearchStore();
+
+  // Fetch whiteboards/journal/tasks for search
+  const { fetchWhiteboards } = useWhiteboardStore();
+  const { fetchEntries: fetchJournalEntries } = useJournalStore();
+  const { initializeWithSync: initializeTasks } = useDailyTasksStore();
+
   const isLoading = notesLoading && status === "loading";
 
   // Get notes with proper typing
@@ -90,8 +115,11 @@ function HomePageContent() {
         ...note,
         tags: note.tags || [],
       })) as NoteWithTags[],
-    [storeNotes]
+    [storeNotes],
   );
+
+  // Check if we have cached data to show immediately
+  const hasCachedData = storeNotes.length > 0;
 
   // Preview editor for note preview dialog
   const previewEditor = useEditor({
@@ -137,16 +165,34 @@ function HomePageContent() {
 
       // CLOUD-FIRST: Always force fetch from cloud when authenticated user loads the page
       // This ensures we always have the latest data from the server
-      fetchNotes(true);
+      // Also fetch data for unified search
+      Promise.all([
+        fetchNotes(true),
+        fetchWhiteboards(),
+        fetchJournalEntries(),
+        initializeTasks(),
+      ]).finally(() => setIsInitialLoading(false));
     } else if (status === "unauthenticated") {
       const guestId =
         localStorage.getItem("guestUserId") || `guest-${Date.now()}`;
       localStorage.setItem("guestUserId", guestId);
       sessionStorage.setItem("userId", guestId);
       // For guests, only fetch if needed (offline-first)
-      if (notesNeedLoad) fetchNotes();
+      if (notesNeedLoad) {
+        fetchNotes().finally(() => setIsInitialLoading(false));
+      } else {
+        setIsInitialLoading(false);
+      }
     }
-  }, [session?.user, status, fetchNotes, notesNeedLoad]);
+  }, [
+    session?.user,
+    status,
+    fetchNotes,
+    notesNeedLoad,
+    fetchWhiteboards,
+    fetchJournalEntries,
+    initializeTasks,
+  ]);
 
   // Restore pending note content after login
   useEffect(() => {
@@ -159,33 +205,45 @@ function HomePageContent() {
     }
   }, [session?.user]);
 
-  // Filter notes based on search query and selected tags
+  // Trigger unified search on initial load to fetch ALL content types
+  useEffect(() => {
+    if (!isInitialLoading && status !== "loading") {
+      // Trigger search with empty query to load all content for browsing
+      performSearch("");
+    }
+  }, [isInitialLoading, status, performSearch]);
+
+  // Filter notes based on search query and selected tags (also triggers unified search)
   useEffect(() => {
     let filtered = notes;
 
+    // Always trigger unified search (empty query = show all)
+    performSearch(searchQuery);
+
     if (searchQuery.trim()) {
+      // Also filter notes locally for immediate feedback
       filtered = notes.filter(
         (note) =>
           note.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
           note.tags.some((tag) =>
-            tag.toLowerCase().includes(searchQuery.toLowerCase())
-          )
+            tag.toLowerCase().includes(searchQuery.toLowerCase()),
+          ),
       );
     }
 
     if (selectedTags.length > 0) {
       filtered = filtered.filter((note) =>
-        selectedTags.some((tag) => note.tags.includes(tag))
+        selectedTags.some((tag) => note.tags.includes(tag)),
       );
     }
 
     filtered.sort(
       (a, b) =>
-        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
     );
 
     setFilteredNotes(filtered);
-  }, [searchQuery, selectedTags, notes]);
+  }, [searchQuery, selectedTags, notes, performSearch]);
 
   // Handle search toggle
   const handleSearchToggle = useCallback(() => {
@@ -194,17 +252,18 @@ function HomePageContent() {
     if (isSearchMode) {
       setSearchQuery("");
       setSelectedTags([]);
+      clearSearch();
     }
 
     setIsSearchMode(newSearchMode);
-  }, [isSearchMode]);
+  }, [isSearchMode, clearSearch]);
 
   // Toggle note selection
   const toggleNoteSelection = useCallback((noteId: string) => {
     setSelectedNotes((prev) =>
       prev.includes(noteId)
         ? prev.filter((id) => id !== noteId)
-        : [...prev, noteId]
+        : [...prev, noteId],
     );
   }, []);
 
@@ -219,13 +278,49 @@ function HomePageContent() {
         router.push(`/editor?id=${note.id}`);
       }
     },
-    [router, selectedNotes.length, isSearchMode, toggleNoteSelection]
+    [router, selectedNotes.length, isSearchMode, toggleNoteSelection],
+  );
+
+  // Handle unified search item click - navigates to appropriate page based on type
+  const handleSearchItemClick = useCallback(
+    (item: SearchableItem) => {
+      switch (item.type) {
+        case "note":
+          // For notes, open in editor
+          router.push(`/editor?id=${item.id}`);
+          break;
+        case "whiteboard":
+          router.push(`/whiteboard?id=${item.id}`);
+          break;
+        case "journal":
+          // Navigate to journal with the specific date
+          const journalItem = item as SearchableItem & { date?: string };
+          if (journalItem.date) {
+            router.push(`/journal?date=${journalItem.date}`);
+          } else {
+            router.push("/journal");
+          }
+          break;
+        case "todo":
+          // Navigate to daily tasks with the specific date
+          const todoItem = item as SearchableItem & { date?: string };
+          if (todoItem.date) {
+            router.push(`/daily-tasks?date=${todoItem.date}`);
+          } else {
+            router.push("/daily-tasks");
+          }
+          break;
+        default:
+          router.push("/");
+      }
+    },
+    [router],
   );
 
   // Toggle tag selection for filtering
   const toggleTag = useCallback((tag: string) => {
     setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
     );
   }, []);
 
@@ -233,7 +328,8 @@ function HomePageContent() {
   const clearFilters = useCallback(() => {
     setSearchQuery("");
     setSelectedTags([]);
-  }, []);
+    clearSearch();
+  }, [clearSearch]);
 
   // Login prompt handlers
   const handleLoginPromptClose = () => {
@@ -255,13 +351,13 @@ function HomePageContent() {
       previewNote.id,
       title,
       content,
-      previewTags
+      previewTags,
     );
 
     if (updatedNote) {
       toast.success("Note updated");
       setFilteredNotes((notes) =>
-        notes.map((n) => (n.id === previewNote.id ? updatedNote : n))
+        notes.map((n) => (n.id === previewNote.id ? updatedNote : n)),
       );
       setPreviewNote(updatedNote as NoteWithTags);
     } else {
@@ -270,7 +366,7 @@ function HomePageContent() {
   };
 
   const handlePreviewTagInputChange = (
-    e: React.ChangeEvent<HTMLInputElement>
+    e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const value = e.target.value;
     if (value.includes(",")) {
@@ -282,7 +378,7 @@ function HomePageContent() {
 
       if (tagsToAdd.length > 0) {
         const uniqueNewTags = tagsToAdd.filter(
-          (tag) => !previewTags.includes(tag)
+          (tag) => !previewTags.includes(tag),
         );
         setPreviewTags((prevTags) => [...prevTags, ...uniqueNewTags]);
       }
@@ -294,7 +390,7 @@ function HomePageContent() {
   };
 
   const handlePreviewTagInputKeyDown = (
-    e: React.KeyboardEvent<HTMLInputElement>
+    e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
     if (e.key === "Enter" && previewTagInput.trim()) {
       e.preventDefault();
@@ -317,7 +413,7 @@ function HomePageContent() {
     if (selectedNotes.length === 0) return;
     const notesToDelete = [...selectedNotes];
     setFilteredNotes((current) =>
-      current.filter((note) => !notesToDelete.includes(note.id))
+      current.filter((note) => !notesToDelete.includes(note.id)),
     );
     setSelectedNotes([]);
     setShowDeleteDialog(false);
@@ -332,7 +428,7 @@ function HomePageContent() {
   const handleDeleteNote = useCallback(
     async (noteId: string) => {
       setFilteredNotes((current) =>
-        current.filter((note) => note.id !== noteId)
+        current.filter((note) => note.id !== noteId),
       );
       setNoteToDelete(null);
       setShowDeleteDialog(false);
@@ -343,7 +439,7 @@ function HomePageContent() {
         fetchNotes();
       }
     },
-    [batchDeleteNotes, fetchNotes]
+    [batchDeleteNotes, fetchNotes],
   );
 
   const handleMergeNotes = async () => {
@@ -359,13 +455,13 @@ function HomePageContent() {
     const generatedTitle = `Merged Notes (${new Date().toLocaleDateString()})`;
 
     const notesToMergeDetails = notes.filter((note) =>
-      notesToMergeIds.includes(note.id)
+      notesToMergeIds.includes(note.id),
     );
     const optimisticContent = notesToMergeDetails
       .map((note) => note.content)
       .join("\n\n---\n\n");
     const optimisticTags = Array.from(
-      new Set(notesToMergeDetails.flatMap((note) => note.tags || []))
+      new Set(notesToMergeDetails.flatMap((note) => note.tags || [])),
     );
 
     const tempId = `temp-merged-${Date.now()}`;
@@ -394,8 +490,8 @@ function HomePageContent() {
     if (mergedNote) {
       setFilteredNotes((current) =>
         current.map((note) =>
-          note.id === tempId ? (mergedNote as NoteWithTags) : note
-        )
+          note.id === tempId ? (mergedNote as NoteWithTags) : note,
+        ),
       );
       fetchNotes();
     } else {
@@ -415,28 +511,20 @@ function HomePageContent() {
         }, 100);
       });
     },
-    [router]
+    [router],
   );
 
-  // Loading state
-  if (isLoading) {
+  // Loading state - show splash screen with greeting on first session visit
+  // DEBUG: Set to true to always show splash screen for font debugging
+  const DEBUG_SPLASH = false;
+  // Only show loading screen if we have no cached data AND we're still loading
+  // This allows instant display of cached content while fresh data loads in background
+  const shouldShowLoading =
+    DEBUG_SPLASH ||
+    ((isInitialLoading || status === "loading") && !hasCachedData);
+  if (shouldShowLoading) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <header className="flex items-center justify-between p-6">
-          <Skeleton className="h-8 w-8 rounded-lg" />
-          <Skeleton className="h-10 w-10 rounded-full" />
-        </header>
-        <div className="flex-1 flex items-center justify-center px-6 pb-6">
-          <div className="w-full max-w-4xl space-y-8">
-            <Skeleton className="h-4 w-48 mx-auto" />
-            <div className="space-y-4">
-              <Skeleton className="h-6 w-full" />
-              <Skeleton className="h-6 w-3/4" />
-              <Skeleton className="h-6 w-1/2" />
-            </div>
-          </div>
-        </div>
-      </div>
+      <SplashScreen isLoading={true} showGreeting={true} debug={DEBUG_SPLASH} />
     );
   }
 
@@ -484,7 +572,7 @@ function HomePageContent() {
           {/* Create Note Button (when not in search mode) */}
           {!isSearchMode && (
             <div className="max-w-md w-full">
-              <div className="relative flex flex-col sm:flex-row items-center justify-center gap-3 rounded-2xl w-full">
+              <div className="relative flex flex-col items-center justify-center gap-3 rounded-2xl w-full">
                 {/* Main AI Button */}
                 <SpaciousAiButton
                   onClick={() => router.push("/editor")}
@@ -492,15 +580,23 @@ function HomePageContent() {
                   text="What's on your mind?"
                 />
 
-                {/* Secondary buttons row */}
-                <div className="flex flex-row items-center justify-center gap-3">
-                  {/* Whiteboard Button */}
+                {/* Secondary buttons - 2x2 grid on mobile, row on desktop */}
+                <div className="grid grid-cols-2 sm:flex sm:flex-row items-center justify-center gap-3">
+                  {/* Left group: Whiteboard + Journal */}
                   <SpaciousAiButton
                     icon={<LayoutGrid className="h-5 w-5" />}
                     onClick={() => router.push("/whiteboard")}
                   />
+                  <SpaciousAiButton
+                    icon={<BookOpen className="h-5 w-5" />}
+                    onClick={() => router.push("/journal")}
+                  />
 
-                  {/* Voice Record Button */}
+                  {/* Right group: Daily Tasks + Voice */}
+                  <SpaciousAiButton
+                    icon={<ListTodo className="h-5 w-5" />}
+                    onClick={() => router.push("/daily-tasks")}
+                  />
                   <SpaciousAiButton
                     icon={<Mic className="h-5 w-5" />}
                     onClick={() => router.push("/editor")}
@@ -510,14 +606,16 @@ function HomePageContent() {
             </div>
           )}
 
-          {/* Notes Grid (Search Results) */}
+          {/* Unified Search Results (includes notes, whiteboards, todos, journal) */}
           {isSearchMode && (
-            <NotesGrid
+            <UnifiedSearchGrid
+              searchResults={searchResults}
               notes={filteredNotes}
               selectedNotes={selectedNotes}
               searchQuery={searchQuery}
               selectedTags={selectedTags}
-              isLoading={notesLoading}
+              isLoading={notesLoading || isSearching}
+              onItemClick={handleSearchItemClick}
               onNoteClick={handleNoteClick}
               onToggleSelection={toggleNoteSelection}
               onDeleteNote={(noteId) => {
@@ -529,7 +627,10 @@ function HomePageContent() {
               onClearSelection={() => setSelectedNotes([])}
               onClearFilters={clearFilters}
               onToggleTag={toggleTag}
-              onClearSearch={() => setSearchQuery("")}
+              onClearSearch={() => {
+                setSearchQuery("");
+                clearSearch();
+              }}
             />
           )}
         </div>

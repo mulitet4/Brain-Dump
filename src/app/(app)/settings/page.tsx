@@ -10,21 +10,22 @@ import { motion } from "framer-motion";
 import {
   ArrowLeft,
   Calendar,
-  DollarSign,
   DoorOpen,
   Save,
   LogIn,
   Mic,
   Sparkles,
   Crown,
-  Zap,
-  Palette,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  usePreferencesStore,
+  FONT_OPTIONS,
+} from "@/lib/stores/preferences-store";
 import {
   Card,
   CardContent,
@@ -36,7 +37,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { getInitials } from "@/lib/utils";
 
-const SUBSCRIPTION_PRICE = "8"; // $8/month for Pro
+const SUBSCRIPTION_PRICE = "8";
 const SUBSCRIPTION_CURRENCY = "USD";
 
 interface Subscription {
@@ -69,6 +70,28 @@ interface UsageData {
   };
 }
 
+/**
+ * Font selector component using ElegantButton toggles
+ */
+function FontSelector() {
+  const { generalFont, setGeneralFont } = usePreferencesStore();
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {FONT_OPTIONS.map((font) => (
+        <ElegantButton
+          key={font.id}
+          onClick={() => setGeneralFont(font.id)}
+          isActive={generalFont === font.id}
+          className={font.className}
+        >
+          {font.name}
+        </ElegantButton>
+      ))}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const { data: session, update, status } = useSession();
   const router = useRouter();
@@ -93,24 +116,19 @@ export default function SettingsPage() {
   }, [session?.user?.name]);
 
   useEffect(() => {
-    // Check for URL parameters from OAuth callback or subscription
     const urlParams = new URLSearchParams(window.location.search);
 
     if (urlParams.get("subscription") === "success") {
       toast.success("Subscription activated successfully! Welcome to Pro.");
-      // Refresh data
       fetchSubscription();
       fetchUsage();
-      // Clean up URL
       const newUrl = window.location.pathname;
       window.history.replaceState({}, document.title, newUrl);
     } else if (urlParams.get("calendar_connected") === "true") {
       toast.success("Google Calendar access granted successfully!");
-      // Refresh the status to get updated permissions
       (async () => {
         await fetchGoogleIntegrationStatus();
       })();
-      // Clean up URL
       const newUrl = window.location.pathname;
       window.history.replaceState({}, document.title, newUrl);
     } else if (urlParams.get("error")) {
@@ -123,9 +141,8 @@ export default function SettingsPage() {
       };
       toast.error(
         errorMessages[error as keyof typeof errorMessages] ||
-          "An error occurred during authorization."
+          "An error occurred during authorization.",
       );
-      // Clean up URL
       const newUrl = window.location.pathname;
       window.history.replaceState({}, document.title, newUrl);
     }
@@ -177,7 +194,6 @@ export default function SettingsPage() {
 
       if (response.ok) {
         const { checkoutUrl } = await response.json();
-        // Redirect to Dodo Payments checkout
         window.location.href = checkoutUrl;
       } else {
         toast.error("Failed to create checkout session");
@@ -245,12 +261,11 @@ export default function SettingsPage() {
           body: JSON.stringify({
             returnUrl: "/settings",
           }),
-        }
+        },
       );
 
       if (response.ok) {
         const { authUrl } = await response.json();
-        // Redirect to Google's authorization page
         window.location.href = authUrl;
       } else {
         toast.error("Failed to initiate calendar permission request.");
@@ -263,19 +278,17 @@ export default function SettingsPage() {
     }
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusBadgeStyle = (status: string) => {
     switch (status) {
       case "active":
-        return "bg-green-100 text-green-800";
+        return "bg-foreground text-background";
       case "on_hold":
-        return "bg-yellow-100 text-yellow-800";
+        return "bg-muted text-muted-foreground";
       case "cancelled":
       case "expired":
-        return "bg-red-100 text-red-800";
-      case "pending":
-        return "bg-gray-100 text-gray-800";
+        return "bg-muted text-muted-foreground line-through";
       default:
-        return "bg-gray-100 text-gray-800";
+        return "bg-muted text-muted-foreground";
     }
   };
 
@@ -323,7 +336,6 @@ export default function SettingsPage() {
         throw new Error("Failed to update name");
       }
 
-      // Update the session with new name
       await update({
         ...session,
         user: {
@@ -340,6 +352,7 @@ export default function SettingsPage() {
       setIsSaving(false);
     }
   };
+
   if (status === "loading" || isLoading) {
     return (
       <div className="space-y-6">
@@ -360,7 +373,6 @@ export default function SettingsPage() {
         transition={{ duration: 0.3, ease: "easeOut" }}
         className="space-y-6"
       >
-        {/* Back button */}
         <div className="mb-4">
           <ElegantButton
             onClick={() => router.push("/")}
@@ -394,6 +406,8 @@ export default function SettingsPage() {
     );
   }
 
+  const isPro = usage?.tier === "PRO";
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -413,13 +427,15 @@ export default function SettingsPage() {
         </ElegantButton>
       </div>
 
+      {/* 2x2 Grid Layout */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Profile Section */}
+        {/* Account Section - Profile info and actions */}
         <Card className="card-style">
           <CardHeader>
-            <CardTitle className="instrument-serif-regular">Profile</CardTitle>
+            <CardTitle className="instrument-serif-regular">Account</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
+            {/* Profile info */}
             <div className="flex items-center space-x-4">
               <Avatar className="h-16 w-16">
                 <AvatarImage src={session?.user?.image || ""} />
@@ -430,8 +446,8 @@ export default function SettingsPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-lg font-medium">{session?.user?.name}</h3>
-                  {usage?.tier === "PRO" && (
-                    <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 text-white border-0">
+                  {isPro && (
+                    <Badge className="bg-foreground text-background border-0">
                       <Crown className="h-3 w-3 mr-1" />
                       Pro
                     </Badge>
@@ -443,6 +459,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            {/* Edit name */}
             <form onSubmit={handleSaveName} className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end sm:gap-2">
                 <div className="flex-1 space-y-2">
@@ -458,7 +475,6 @@ export default function SettingsPage() {
                     className="w-full rounded-full"
                   />
                 </div>
-
                 <div className="mt-2 sm:mt-0">
                   <ElegantButton
                     type="submit"
@@ -466,139 +482,153 @@ export default function SettingsPage() {
                     className="flex flex-row items-center"
                   >
                     <Save className="size-4 mr-2 opacity-70" />
-                    {isSaving ? "Saving..." : "Save?"}
+                    {isSaving ? "Saving..." : "Save"}
                   </ElegantButton>
                 </div>
               </div>
-
-              <div className="w-full">
-                <ElegantButton
-                  onClick={() => signOut({ callbackUrl: "/" })}
-                  className="text-red-600 hover:text-red-700 flex flex-row items-center"
-                >
-                  <DoorOpen className="size-4 mr-2 opacity-70" />
-                  Log out?
-                </ElegantButton>
-              </div>
             </form>
+
+            {/* Sign out */}
+            <div className="pt-4 border-t">
+              <ElegantButton
+                onClick={() => signOut({ callbackUrl: "/" })}
+                className="text-muted-foreground hover:text-foreground flex flex-row items-center"
+              >
+                <DoorOpen className="size-4 mr-2 opacity-70" />
+                Sign out
+              </ElegantButton>
+            </div>
           </CardContent>
         </Card>
 
-        {/* Usage Section */}
+        {/* Preferences Section - Theme and Font */}
         <Card className="card-style">
           <CardHeader>
-            <CardTitle className="instrument-serif-regular flex items-center gap-2">
-              <Zap className="h-5 w-5" />
-              Usage
+            <CardTitle className="instrument-serif-regular">
+              Preferences
+            </CardTitle>
+            <CardDescription>Customize your app experience</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {/* Theme */}
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="font-medium text-sm">Theme</h4>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Choose light or dark mode
+                </p>
+              </div>
+              <ThemeToggle />
+            </div>
+
+            {/* Font */}
+            <div className="pt-4 border-t space-y-3">
+              <div>
+                <h4 className="font-medium text-sm">Font</h4>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Choose the font style for the app
+                </p>
+              </div>
+              <FontSelector />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Subscription & Usage Section */}
+        <Card className="card-style">
+          <CardHeader>
+            <CardTitle className="instrument-serif-regular">
+              Subscription & Usage
             </CardTitle>
             <CardDescription>
-              Your current usage for this billing period
+              {isPro ? "Pro plan" : "Free plan"} • Usage resets monthly
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-6">
+            {/* Current plan status */}
+            {billingLoading ? (
+              <div className="animate-pulse h-16 bg-muted rounded"></div>
+            ) : subscription && subscription.status === "active" ? (
+              <div className="flex items-center justify-between pb-4 border-b">
+                <div>
+                  <h4 className="font-medium">{subscription.productName}</h4>
+                  <p className="text-sm text-muted-foreground">
+                    ${SUBSCRIPTION_PRICE}/
+                    {SUBSCRIPTION_CURRENCY === "USD" ? "month" : "month"}
+                  </p>
+                </div>
+                <Badge className={getStatusBadgeStyle(subscription.status)}>
+                  {subscription.status.charAt(0).toUpperCase() +
+                    subscription.status.slice(1)}
+                </Badge>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between pb-4 border-b">
+                <div>
+                  <h4 className="font-medium">Free Plan</h4>
+                  <p className="text-sm text-muted-foreground">
+                    Limited usage per month
+                  </p>
+                </div>
+                <Badge className="bg-muted text-muted-foreground">Free</Badge>
+              </div>
+            )}
+
+            {/* Usage meters */}
             {usageLoading ? (
               <div className="animate-pulse space-y-4">
                 <div className="h-16 bg-muted rounded"></div>
                 <div className="h-16 bg-muted rounded"></div>
               </div>
             ) : usage ? (
-              <div className="space-y-6">
-                {/* Speech Transcription Usage */}
+              <div className="space-y-4">
+                {/* Speech Transcription */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Mic className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm font-medium">
-                        Speech Transcription
-                      </span>
+                      <span className="text-sm">Speech</span>
                     </div>
                     <span className="text-sm text-muted-foreground">
                       {formatMinutes(usage.speech.used)} /{" "}
                       {formatMinutes(usage.speech.limit)}
                     </span>
                   </div>
-                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                  <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
-                        usage.speech.percentUsed > 90
-                          ? "bg-red-500"
-                          : usage.speech.percentUsed > 70
-                          ? "bg-yellow-500"
-                          : "bg-green-500"
-                      }`}
+                      className="h-full bg-foreground rounded-full transition-all"
                       style={{
                         width: `${Math.min(100, usage.speech.percentUsed)}%`,
                       }}
                     />
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {formatMinutes(usage.speech.remaining)} remaining
-                  </p>
                 </div>
 
-                {/* AI Credits Usage */}
+                {/* AI Credits */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm font-medium">AI Credits</span>
+                      <span className="text-sm">AI Credits</span>
                     </div>
                     <span className="text-sm text-muted-foreground">
                       {usage.ai.used} / {usage.ai.limit}
                     </span>
                   </div>
-                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                  <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
-                        usage.ai.percentUsed > 90
-                          ? "bg-red-500"
-                          : usage.ai.percentUsed > 70
-                          ? "bg-yellow-500"
-                          : "bg-green-500"
-                      }`}
+                      className="h-full bg-foreground rounded-full transition-all"
                       style={{
                         width: `${Math.min(100, usage.ai.percentUsed)}%`,
                       }}
                     />
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {usage.ai.remaining} credits remaining
-                  </p>
                 </div>
 
-                {/* Upgrade prompt for free users */}
-                {usage.tier === "FREE" && (
-                  <div className="pt-4 border-t">
-                    <div className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/20 dark:to-orange-950/20 rounded-lg p-4">
-                      <div className="flex items-start gap-3">
-                        <Crown className="h-5 w-5 text-amber-500 mt-0.5" />
-                        <div className="flex-1">
-                          <h4 className="font-medium text-sm">
-                            Upgrade to Pro
-                          </h4>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            Get 5 hours of speech transcription and 1000 AI
-                            credits per month.
-                          </p>
-                        </div>
-                      </div>
-                      <ElegantButton
-                        onClick={createCheckout}
-                        disabled={creatingCheckout}
-                        className="w-full mt-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600"
-                      >
-                        {creatingCheckout
-                          ? "Loading..."
-                          : `Upgrade for $${SUBSCRIPTION_PRICE}/mo`}
-                      </ElegantButton>
-                    </div>
-                  </div>
-                )}
-
-                {/* Billing period info */}
+                {/* Reset date */}
                 {usage.billingPeriod.end && (
-                  <p className="text-xs text-muted-foreground text-center pt-2">
-                    Usage resets on {formatDate(usage.billingPeriod.end)}
+                  <p className="text-xs text-muted-foreground pt-2">
+                    Resets on {formatDate(usage.billingPeriod.end)}
                   </p>
                 )}
               </div>
@@ -607,202 +637,108 @@ export default function SettingsPage() {
                 Unable to load usage data
               </p>
             )}
+
+            {/* Billing actions */}
+            <div className="pt-4 border-t">
+              {subscription && subscription.status === "active" ? (
+                <ElegantButton
+                  onClick={openCustomerPortal}
+                  disabled={openingPortal}
+                >
+                  {openingPortal ? "Opening..." : "Manage Subscription"}
+                </ElegantButton>
+              ) : (
+                <ElegantButton
+                  onClick={createCheckout}
+                  disabled={creatingCheckout}
+                >
+                  {creatingCheckout
+                    ? "Loading..."
+                    : `Upgrade to Pro – $${SUBSCRIPTION_PRICE}/mo`}
+                </ElegantButton>
+              )}
+            </div>
           </CardContent>
         </Card>
 
-        {/* Preferences Section */}
+        {/* Integrations Section */}
         <Card className="card-style">
           <CardHeader>
-            <CardTitle className="instrument-serif-regular flex items-center gap-2">
-              <Palette className="h-5 w-5" />
-              Preferences
+            <CardTitle className="instrument-serif-regular">
+              Integrations
             </CardTitle>
-            <CardDescription>Customize your app experience</CardDescription>
+            <CardDescription>Connect external services</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="font-medium text-sm">Theme</h4>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Choose your preferred color theme
-                  </p>
-                </div>
-                <ThemeToggle />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Billing Section */}
-      <Card className="card-style">
-        <CardHeader>
-          <CardTitle className="instrument-serif-regular">
-            Subscription
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {billingLoading ? (
-            <div className="animate-pulse space-y-4">
-              <div className="h-24 bg-muted rounded"></div>
-            </div>
-          ) : subscription && subscription.status === "active" ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="font-medium">{subscription.productName}</h4>
-                  <p className="text-sm text-muted-foreground">
-                    ${SUBSCRIPTION_PRICE}/
-                    {SUBSCRIPTION_CURRENCY === "USD" ? "month" : "month"}
-                  </p>
-                </div>
-                <Badge className={getStatusColor(subscription.status)}>
-                  {subscription.status.charAt(0).toUpperCase() +
-                    subscription.status.slice(1)}
-                </Badge>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
-                {subscription.currentPeriodEnd && (
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-muted-foreground" />
+            {isGoogleLoading ? (
+              <div className="animate-pulse h-10 bg-muted rounded"></div>
+            ) : (
+              <div className="space-y-4">
+                {/* Google Account */}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+                      <span className="text-sm font-medium">G</span>
+                    </div>
                     <div>
-                      <p className="text-sm font-medium">Next Billing Date</p>
-                      <p className="text-sm text-muted-foreground">
-                        {formatDate(subscription.currentPeriodEnd)}
+                      <h4 className="font-medium text-sm">Google Account</h4>
+                      <p className="text-xs text-muted-foreground">
+                        {isGoogleConnected ? "Connected" : "Not connected"}
                       </p>
                     </div>
                   </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <DollarSign className="h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-sm font-medium">Monthly Price</p>
-                    <p className="text-sm text-muted-foreground">
-                      ${SUBSCRIPTION_PRICE} {SUBSCRIPTION_CURRENCY}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <ElegantButton
-                onClick={openCustomerPortal}
-                disabled={openingPortal}
-              >
-                {openingPortal ? "Opening..." : "Manage Subscription"}
-              </ElegantButton>
-            </div>
-          ) : (
-            <div className="text-center py-4">
-              <div className="mb-4">
-                <h4 className="text-lg font-medium">Free Plan</h4>
-                <p className="text-muted-foreground">
-                  You&apos;re on the free plan. Upgrade to Pro for higher
-                  limits.
-                </p>
-              </div>
-              <div className="bg-muted/50 rounded-lg p-4 mb-4">
-                <h5 className="font-medium mb-2">Pro Plan Benefits:</h5>
-                <ul className="text-sm text-muted-foreground space-y-1 text-left">
-                  <li className="flex items-center gap-2">
-                    <Mic className="h-3 w-3" />5 hours of speech transcription
-                    per month
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Sparkles className="h-3 w-3" />
-                    1000 AI credits per month
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Crown className="h-3 w-3" />
-                    Priority support
-                  </li>
-                </ul>
-              </div>
-              <ElegantButton
-                onClick={createCheckout}
-                disabled={creatingCheckout}
-                className="bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600"
-              >
-                {creatingCheckout
-                  ? "Creating..."
-                  : `Upgrade to Pro - $${SUBSCRIPTION_PRICE}/month`}
-              </ElegantButton>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Integrations Section */}
-      <Card className="card-style">
-        <CardHeader>
-          <CardTitle className="instrument-serif-regular">
-            Integrations
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {isGoogleLoading ? (
-            <div className="animate-pulse h-10 bg-muted rounded"></div>
-          ) : (
-            <div className="space-y-4">
-              {/* Google Account Connection */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
-                    <span className="text-sm font-medium">G</span>
-                  </div>
-                  <div>
-                    <h4 className="font-medium">Google Account</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {isGoogleConnected ? "Connected" : "Not Connected"}
-                    </p>
-                  </div>
-                </div>
-                {isGoogleConnected ? (
-                  <div className="flex items-center gap-2 text-green-600">
-                    <div className="h-2 w-2 bg-green-600 rounded-full"></div>
-                    <span className="text-sm">Connected</span>
-                  </div>
-                ) : (
-                  <ElegantButton onClick={handleGoogleConnect}>
-                    Connect
-                  </ElegantButton>
-                )}
-              </div>
-
-              {/* Google Calendar Integration - Only show if Google account is connected */}
-              {isGoogleConnected && (
-                <div className="border-t pt-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                      <Calendar className="h-6 w-6" />
-                      <div>
-                        <h4 className="font-medium">Google Calendar</h4>
-                        <p className="text-sm text-muted-foreground">
-                          {hasCalendarAccess
-                            ? "AI can create calendar events from your notes"
-                            : "Permission needed to create calendar events"}
-                        </p>
-                      </div>
+                  {isGoogleConnected ? (
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <div className="h-2 w-2 bg-foreground rounded-full"></div>
+                      <span className="text-sm">Connected</span>
                     </div>
-                    {hasCalendarAccess ? (
-                      <div className="flex items-center gap-2 text-green-600">
-                        <div className="h-2 w-2 bg-green-600 rounded-full"></div>
-                        <span className="text-sm">Enabled</span>
-                      </div>
-                    ) : (
-                      <ElegantButton
-                        onClick={handleCalendarPermissionRequest}
-                        disabled={isCalendarLoading}
-                      >
-                        {isCalendarLoading ? "Requesting..." : "Grant Access"}
-                      </ElegantButton>
-                    )}
-                  </div>
+                  ) : (
+                    <ElegantButton onClick={handleGoogleConnect}>
+                      Connect
+                    </ElegantButton>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+
+                {/* Google Calendar - only show if Google connected */}
+                {isGoogleConnected && (
+                  <div className="pt-4 border-t">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-4">
+                        <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+                          <Calendar className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h4 className="font-medium text-sm">
+                            Google Calendar
+                          </h4>
+                          <p className="text-xs text-muted-foreground">
+                            {hasCalendarAccess
+                              ? "AI can create calendar events"
+                              : "Grant access to create events"}
+                          </p>
+                        </div>
+                      </div>
+                      {hasCalendarAccess ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <div className="h-2 w-2 bg-foreground rounded-full"></div>
+                          <span className="text-sm">Enabled</span>
+                        </div>
+                      ) : (
+                        <ElegantButton
+                          onClick={handleCalendarPermissionRequest}
+                          disabled={isCalendarLoading}
+                        >
+                          {isCalendarLoading ? "Requesting..." : "Grant Access"}
+                        </ElegantButton>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </motion.div>
   );
 }

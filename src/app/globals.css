@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
 @layer base {
   :root {
     /* Light theme colors - Black and White themed with softer whites */
@@ -37,22 +42,28 @@
     --sidebar-accent-foreground: 0 0% 0%;
     --sidebar-border: 0 0% 90%;
     --sidebar-ring: 0 0% 0%;
-    --font-sans: "Calibri", monospace;
-    --font-serif: Geist Mono, monospace;
-    --font-mono: Geist Mono, monospace;
-    --radius: 0rem;
+    --font-sans:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+      Arial, sans-serif;
+    --font-serif: Georgia, Cambria, "Times New Roman", Times, serif;
+    --font-mono:
+      var(--font-geist-mono), ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+      Consolas, monospace;
+    /* General font - controlled by FontProvider, defaults to mono */
+    --font-general: var(--font-mono);
+    --radius: 0.75rem;
     --shadow-2xs: 0px 1px 0px 0px hsl(0 0% 0% / 0.05);
     --shadow-xs: 0px 1px 0px 0px hsl(0 0% 0% / 0.05);
-    --shadow-sm: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
-      0px 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
-      0px 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow-md: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
-      0px 2px 4px -1px hsl(0 0% 0% / 0.1);
-    --shadow-lg: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
-      0px 4px 6px -1px hsl(0 0% 0% / 0.1);
-    --shadow-xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.05),
-      0px 8px 10px -1px hsl(0 0% 0% / 0.15);
+    --shadow-sm:
+      0px 1px 0px 0px hsl(0 0% 0% / 0.05), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+    --shadow:
+      0px 1px 0px 0px hsl(0 0% 0% / 0.05), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+    --shadow-md:
+      0px 1px 0px 0px hsl(0 0% 0% / 0.05), 0px 2px 4px -1px hsl(0 0% 0% / 0.1);
+    --shadow-lg:
+      0px 1px 0px 0px hsl(0 0% 0% / 0.05), 0px 4px 6px -1px hsl(0 0% 0% / 0.1);
+    --shadow-xl:
+      0px 1px 0px 0px hsl(0 0% 0% / 0.05), 0px 8px 10px -1px hsl(0 0% 0% / 0.15);
     --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 0% / 0.05);
   }
 
@@ -92,24 +103,30 @@
     --sidebar-ring: 0 0% 32.1569%;
     --shadow-2xs: 0px 1px 0px 0px hsl(0 0% 100% / 0.02);
     --shadow-xs: 0px 1px 0px 0px hsl(0 0% 100% / 0.02);
-    --shadow-sm: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+    --shadow-sm:
+      0px 1px 0px 0px hsl(0 0% 100% / 0.02),
       0px 1px 2px -1px hsl(0 0% 100% / 0.05);
-    --shadow: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+    --shadow:
+      0px 1px 0px 0px hsl(0 0% 100% / 0.02),
       0px 1px 2px -1px hsl(0 0% 100% / 0.05);
-    --shadow-md: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+    --shadow-md:
+      0px 1px 0px 0px hsl(0 0% 100% / 0.02),
       0px 2px 4px -1px hsl(0 0% 100% / 0.05);
-    --shadow-lg: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+    --shadow-lg:
+      0px 1px 0px 0px hsl(0 0% 100% / 0.02),
       0px 4px 6px -1px hsl(0 0% 100% / 0.05);
-    --shadow-xl: 0px 1px 0px 0px hsl(0 0% 100% / 0.02),
+    --shadow-xl:
+      0px 1px 0px 0px hsl(0 0% 100% / 0.02),
       0px 8px 10px -1px hsl(0 0% 100% / 0.08);
     --shadow-2xl: 0px 1px 0px 0px hsl(0 0% 100% / 0.02);
   }
 
   * {
-    font-family: var(--font-mono);
     @apply border-border;
   }
+
   body {
+    font-family: var(--font-general, var(--font-mono));
     @apply bg-background text-foreground;
   }
 
@@ -117,7 +134,7 @@
   h2,
   h3,
   h4 {
-    font-family: var(--font-mono);
+    font-family: inherit;
     font-weight: 600;
   }
 }
@@ -538,3 +555,10 @@ ul[data-type="taskList"] input[type="checkbox"]:checked::after {
   font-size: 0.75rem;
   font-weight: bold;
 }
+
+/* Custom font utilities for editor preference - these use Tailwind classes now */
+/* font-editor-system -> font-editor-system */
+/* font-editor-serif -> font-editor-serif */
+/* font-editor-sans -> font-editor-sans */
+/* font-editor-mono -> font-editor-mono */
+/* font-editor-geist -> font-editor-geist */

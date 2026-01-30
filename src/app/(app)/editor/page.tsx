@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { NoteEditorSection } from "@/components/app/notes/note-editor-section";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 import { Loader2 } from "lucide-react";
+import { SplashScreen } from "@/components/app/splash-screen";
 
 interface NoteWithTags {
   id: string;
@@ -81,7 +82,7 @@ function EditorPageContent() {
       addOfflineNote,
       session?.user?.id,
       router,
-    ]
+    ],
   );
 
   const handleCancel = useCallback(() => {
@@ -93,11 +94,7 @@ function EditorPageContent() {
   }, [router]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-foreground" />
-      </div>
-    );
+    return <SplashScreen isLoading={true} />;
   }
 
   return (
@@ -131,13 +128,7 @@ function EditorPageContent() {
 
 export default function EditorPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-background flex items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-foreground" />
-        </div>
-      }
-    >
+    <Suspense fallback={<SplashScreen isLoading={true} />}>
       <EditorPageContent />
     </Suspense>
   );

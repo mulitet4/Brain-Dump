@@ -8,6 +8,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import { Button } from "@/components/ui/button";
 import Placeholder from "@tiptap/extension-placeholder";
 import Link from "@tiptap/extension-link";
+import { usePreferencesStore } from "@/lib/stores/preferences-store";
 import {
   Heading1,
   Heading2,
@@ -38,6 +39,10 @@ export default function NoteEditor({
   isSaving = false,
   className = "",
 }: NoteEditorProps) {
+  const editorFontClass = usePreferencesStore((state) =>
+    state.getEditorFontClass(),
+  );
+
   // Create editor instance
   const editor = useEditor({
     extensions: [
@@ -224,7 +229,7 @@ export default function NoteEditor({
       </div>
 
       <div className="flex-1 overflow-auto min-h-0">
-        <div className="max-w-[1600px] mx-auto h-full">
+        <div className={`max-w-[1600px] mx-auto h-full ${editorFontClass}`}>
           <EditorContent
             editor={editor}
             className="h-full transition-all border-none focus-within:ring-0"

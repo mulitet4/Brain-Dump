@@ -22,7 +22,8 @@
     rgba(255, 255, 255, 0.3),
     rgba(0, 0, 0, 0.05)
   );
-  box-shadow: 0px 1px 3px rgba(0, 0, 0, 0.15),
+  box-shadow:
+    0px 1px 3px rgba(0, 0, 0, 0.15),
     inset 0px 1px 0px rgba(255, 255, 255, 0.7);
 }
 
@@ -67,7 +68,8 @@
 /* Light mode: pressed state */
 .elegantButton:active {
   transform: translateY(1px);
-  box-shadow: 0px 0px 2px rgba(0, 0, 0, 0.2),
+  box-shadow:
+    0px 0px 2px rgba(0, 0, 0, 0.2),
     inset 0px 2px 4px rgba(0, 0, 0, 0.1);
 }
 
@@ -109,4 +111,60 @@
     rgba(0, 0, 0, 0),
     rgba(0, 0, 0, 0)
   );
+}
+
+/* ========================================
+   ACTIVE/TOGGLED STATE
+   ======================================== */
+
+.elegantButtonActive {
+  /* Light mode: inverted/pressed appearance */
+  background-color: hsl(var(--foreground));
+  color: hsl(var(--background));
+  border-color: hsl(var(--foreground));
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.1),
+    rgba(0, 0, 0, 0.05),
+    rgba(0, 0, 0, 0.1)
+  );
+  box-shadow:
+    inset 0px 2px 4px rgba(0, 0, 0, 0.2),
+    0px 1px 0px rgba(255, 255, 255, 0.1);
+}
+
+/* Dark mode active state */
+:global(.dark) .elegantButtonActive {
+  background-color: hsl(var(--foreground));
+  color: hsl(var(--background));
+  border-color: hsl(var(--foreground));
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.15),
+    rgba(255, 255, 255, 0.05),
+    rgba(0, 0, 0, 0.05)
+  );
+  box-shadow: inset 0px 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* Active state hover - subtle highlight */
+.elegantButtonActive::before {
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0) 70%
+  );
+}
+
+:global(.dark) .elegantButtonActive::before {
+  background: radial-gradient(
+    circle,
+    rgba(0, 0, 0, 0.15) 0%,
+    rgba(0, 0, 0, 0) 70%
+  );
+}
+
+/* Active state glow adjustment */
+.elegantButtonActive::after {
+  opacity: 0.5;
 }

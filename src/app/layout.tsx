@@ -1,5 +1,6 @@
 import { NextAuthProvider } from "@/components/providers/NextAuthProvider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
+import { FontProvider } from "@/components/providers/font-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { poppins, geistMono } from "@/lib/utils";
 import { Analytics } from "@vercel/analytics/react";
@@ -41,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${geistMono.className}`}>
+    <html lang="en" className={`${poppins.variable} ${geistMono.variable}`}>
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -97,10 +98,10 @@ export default function RootLayout({
         {/* Apple splash screens */}
         <link rel="apple-touch-startup-image" href="/icons/icon-512x512.png" />
       </head>
-      <body className="flex flex-col min-h-screen font-sans antialiased bg-background">
+      <body className="flex flex-col min-h-screen antialiased bg-background">
         <ThemeProvider>
           <NextAuthProvider>
-            {children}
+            <FontProvider>{children}</FontProvider>
             <Toaster position="bottom-right" />
           </NextAuthProvider>
         </ThemeProvider>

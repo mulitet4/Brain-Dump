@@ -40,18 +40,34 @@ model AiCreditHistory {
 model Note {
   id        String   @id @default(cuid())
   title     String
-  content   String
+  content   String   @db.Text
   userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   tags      String[] @default([])
   source    String   @default("web")
   audioUrl  String?
+  // Type field to distinguish different content types
+  type      NoteType @default(NOTE)
+  // Date field for journal entries and daily todos (YYYY-MM-DD format)
+  date      String?
+  // Metadata for type-specific data (mood for journal, completed for todo, etc.)
+  metadata  Json?
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, type, date]) // One journal/todo entry per user per day
   @@index([source])
   @@index([tags])
   @@index([userId])
+  @@index([type])
+  @@index([date])
+}
+
+enum NoteType {
+  NOTE
+  JOURNAL
+  TODO
+  VOICE_NOTE
 }
 
 model Session {
@@ -112,6 +128,7 @@ model User {
   tier               UserTier          @default(FREE)
   accounts           Account[]
   aiCreditHistory    AiCreditHistory[]
+  dailyTasks         DailyTasks?
   notes              Note[]
   sessions           Session[]
   subscription       Subscription?
@@ -177,7 +194,43 @@ model WhiteboardItem {
   @@index([whiteboardId])
 }
 
+// User-level settings for daily tasks feature (NOT task storage)
+// Actual tasks are stored in Note table with type=TODO
+// This model only stores user preferences for notifications and reset behavior
+model DailyTasks {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  tasks                Json     @default("[]") // Array of task objects: { id, content, completed, createdAt, completedAt? }
+  lastResetDate        String?  // YYYY-MM-DD format
+  preventReset         Boolean  @default(false)
+  notificationsEnabled Boolean  @default(false)
+  notificationTimes    String[] @default(["09:00", "12:00", "18:00"])
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
 enum UserTier {
   FREE
   PRO
 }
+
+// DEPRECATED: JournalEntry is now stored in Note table with type=JOURNAL
+// This model is kept for backwards compatibility during migration
+// model JournalEntry {
+//   id        String   @id @default(cuid())
+//   userId    String
+//   date      String   // YYYY-MM-DD format for easy lookup
+//   content   String   @db.Text
+//   mood      Int      @default(3) // 1-5 scale: 1=terrible, 2=bad, 3=okay, 4=good, 5=great
+//   tags      String[] @default([])
+//   createdAt DateTime @default(now())
+//   updatedAt DateTime @updatedAt
+//   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+//
+//   @@unique([userId, date]) // One entry per user per day
+//   @@index([userId])
+//   @@index([date])
+// }

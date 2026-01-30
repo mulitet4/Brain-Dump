@@ -1,7 +1,31 @@
 import Dexie, { Table } from "dexie";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  SearchableItem,
+  NoteSearchItem,
+  WhiteboardSearchItem,
+  JournalSearchItem,
+  TodoSearchItem,
+  SearchFilters,
+  SearchItemType,
+  generatePreview as generatePreviewFn,
+} from "@/lib/types/search";
 
-// Offline database models
+// Helper to generate preview text from content
+function generatePreview(content: string, maxLength = 100): string {
+  const stripped = content
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (stripped.length <= maxLength) return stripped;
+  return stripped.substring(0, maxLength).trim() + "...";
+}
+
+// ============================================
+// OFFLINE DATABASE MODELS
+// ============================================
+
+// Notes
 export interface OfflineNote {
   id: string;
   title: string;
@@ -10,11 +34,55 @@ export interface OfflineNote {
   userId: string;
   createdAt: Date;
   updatedAt: Date;
-  // Sync status fields
   syncStatus: "synced" | "pending" | "conflict";
   lastSyncedAt?: Date;
   serverVersion?: number;
   deletedAt?: Date;
+}
+
+// Journal Entry
+export interface OfflineJournalEntry {
+  id: string;
+  date: string; // YYYY-MM-DD format (unique per user)
+  content: string;
+  mood: number; // 1-5 scale
+  tags: string[];
+  userId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  syncStatus: "synced" | "pending" | "conflict";
+  lastSyncedAt?: Date;
+}
+
+// Daily Task Item (stored within OfflineDailyTasks)
+export interface OfflineDailyTaskItem {
+  id: string;
+  content: string;
+  completed: boolean;
+  createdAt: number; // timestamp
+  completedAt?: number;
+  categoryId?: string;
+}
+
+// Task Category
+export interface OfflineTaskCategory {
+  id: string;
+  name: string;
+  color: string;
+  icon?: string;
+}
+
+// Daily Tasks for a specific day
+export interface OfflineDailyTasks {
+  id: string;
+  date: string; // YYYY-MM-DD format (unique per user)
+  tasks: OfflineDailyTaskItem[];
+  categories: OfflineTaskCategory[];
+  userId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  syncStatus: "synced" | "pending" | "conflict";
+  lastSyncedAt?: Date;
 }
 
 // Whiteboard item representing a note/element on the whiteboard canvas
@@ -29,7 +97,7 @@ export interface OfflineWhiteboardItem {
   zIndex: number;
   rotation: number;
   content: string; // HTML for notes, JSON string for other types
-  style?: Record<string, unknown>; // Optional styling overrides
+  style?: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,17 +117,17 @@ export interface OfflineWhiteboard {
   items: OfflineWhiteboardItem[];
   createdAt: Date;
   updatedAt: Date;
-  // Sync status fields
   syncStatus: "synced" | "pending" | "conflict";
   lastSyncedAt?: Date;
   serverVersion?: number;
   deletedAt?: Date;
 }
 
+// Sync Queue Item
 export interface SyncQueue {
   id?: number;
   action: "create" | "update" | "delete";
-  entityType: "note" | "whiteboard";
+  entityType: "note" | "journal" | "dailyTasks" | "whiteboard";
   entityId: string;
   data?: unknown;
   timestamp: Date;
@@ -68,15 +136,21 @@ export interface SyncQueue {
   error?: string;
 }
 
+// Sync Metadata
 export interface SyncMeta {
   key: string;
   value: unknown;
   updatedAt: Date;
 }
 
-// Dexie database class
+// ============================================
+// DEXIE DATABASE CLASS
+// ============================================
+
 export class OfflineDatabase extends Dexie {
   notes!: Table<OfflineNote>;
+  journal!: Table<OfflineJournalEntry>;
+  dailyTasks!: Table<OfflineDailyTasks>;
   whiteboards!: Table<OfflineWhiteboard>;
   syncQueue!: Table<SyncQueue>;
   syncMeta!: Table<SyncMeta>;
@@ -84,16 +158,20 @@ export class OfflineDatabase extends Dexie {
   constructor() {
     super("BrainDumpOfflineDB");
 
-    // Version 3 removes categories table
-    this.version(3).stores({
+    // Version 4 adds journal and dailyTasks tables
+    this.version(4).stores({
       notes: "id, title, userId, createdAt, updatedAt, syncStatus, deletedAt",
+      journal:
+        "id, date, userId, createdAt, updatedAt, syncStatus, [userId+date]",
+      dailyTasks:
+        "id, date, userId, createdAt, updatedAt, syncStatus, [userId+date]",
       whiteboards:
         "id, title, userId, createdAt, updatedAt, syncStatus, deletedAt, isArchived",
       syncQueue: "++id, action, entityType, entityId, timestamp, retryCount",
       syncMeta: "key, updatedAt",
     });
 
-    // Add hooks for automatic timestamp updates
+    // Notes hooks
     this.notes.hook("creating", (primKey, obj, trans) => {
       obj.id = obj.id || uuidv4();
       obj.createdAt = obj.createdAt || new Date();
@@ -105,6 +183,45 @@ export class OfflineDatabase extends Dexie {
       (modifications as unknown as OfflineNote).updatedAt = new Date();
       if (!obj.syncStatus || obj.syncStatus === "synced") {
         (modifications as unknown as OfflineNote).syncStatus = "pending";
+      }
+    });
+
+    // Journal hooks
+    this.journal.hook("creating", (primKey, obj, trans) => {
+      obj.id = obj.id || uuidv4();
+      obj.createdAt = obj.createdAt || new Date();
+      obj.updatedAt = obj.updatedAt || new Date();
+      obj.syncStatus = obj.syncStatus || "pending";
+      obj.tags = obj.tags || [];
+      obj.mood = obj.mood ?? 3;
+    });
+
+    this.journal.hook("updating", (modifications, primKey, obj, trans) => {
+      (modifications as unknown as OfflineJournalEntry).updatedAt = new Date();
+      if (!obj.syncStatus || obj.syncStatus === "synced") {
+        (modifications as unknown as OfflineJournalEntry).syncStatus =
+          "pending";
+      }
+    });
+
+    // Daily Tasks hooks
+    this.dailyTasks.hook("creating", (primKey, obj, trans) => {
+      obj.id = obj.id || uuidv4();
+      obj.createdAt = obj.createdAt || new Date();
+      obj.updatedAt = obj.updatedAt || new Date();
+      obj.syncStatus = obj.syncStatus || "pending";
+      obj.tasks = obj.tasks || [];
+      obj.categories = obj.categories || [
+        { id: "personal", name: "Personal", color: "bg-blue-400" },
+        { id: "work", name: "Work", color: "bg-purple-400" },
+        { id: "health", name: "Health", color: "bg-green-400" },
+      ];
+    });
+
+    this.dailyTasks.hook("updating", (modifications, primKey, obj, trans) => {
+      (modifications as unknown as OfflineDailyTasks).updatedAt = new Date();
+      if (!obj.syncStatus || obj.syncStatus === "synced") {
+        (modifications as unknown as OfflineDailyTasks).syncStatus = "pending";
       }
     });
 
@@ -136,7 +253,7 @@ export class OfflineDatabase extends Dexie {
     action: SyncQueue["action"],
     entityType: SyncQueue["entityType"],
     entityId: string,
-    data?: unknown
+    data?: unknown,
   ) {
     await this.syncQueue.add({
       action,
@@ -182,7 +299,7 @@ export class OfflineDatabase extends Dexie {
     title: string,
     content: string,
     userId?: string,
-    tags: string[] = []
+    tags: string[] = [],
   ) {
     if (!userId) throw new Error("User ID is required");
 
@@ -205,7 +322,7 @@ export class OfflineDatabase extends Dexie {
 
   async updateNote(
     id: string,
-    updates: Partial<Pick<OfflineNote, "title" | "content" | "tags">>
+    updates: Partial<Pick<OfflineNote, "title" | "content" | "tags">>,
   ) {
     const note = await this.notes.get(id);
     if (!note) throw new Error("Note not found");
@@ -287,7 +404,7 @@ export class OfflineDatabase extends Dexie {
       gridEnabled?: boolean;
       canvasOffsetX?: number;
       canvasOffsetY?: number;
-    }
+    },
   ) {
     const whiteboard: OfflineWhiteboard = {
       id: uuidv4(),
@@ -315,7 +432,7 @@ export class OfflineDatabase extends Dexie {
       "create",
       "whiteboard",
       whiteboard.id,
-      whiteboard
+      whiteboard,
     );
 
     return whiteboard;
@@ -334,7 +451,7 @@ export class OfflineDatabase extends Dexie {
         | "canvasOffsetY"
         | "isArchived"
       >
-    >
+    >,
   ) {
     const whiteboard = await this.whiteboards.get(id);
     if (!whiteboard) throw new Error("Whiteboard not found");
@@ -366,7 +483,7 @@ export class OfflineDatabase extends Dexie {
   async getWhiteboards(
     userId: string,
     includeDeleted = false,
-    includeArchived = false
+    includeArchived = false,
   ) {
     let collection = this.whiteboards.where("userId").equals(userId);
 
@@ -401,6 +518,482 @@ export class OfflineDatabase extends Dexie {
       return searchTerms.every((term) => searchableText.includes(term));
     });
   }
+
+  // ============================================
+  // JOURNAL METHODS
+  // ============================================
+
+  /**
+   * Get all journal entries for a user
+   */
+  async getJournalEntries(userId: string): Promise<OfflineJournalEntry[]> {
+    return await this.journal
+      .where("userId")
+      .equals(userId)
+      .reverse()
+      .sortBy("date");
+  }
+
+  /**
+   * Get journal entry for a specific date
+   */
+  async getJournalEntryByDate(
+    userId: string,
+    date: string,
+  ): Promise<OfflineJournalEntry | undefined> {
+    return await this.journal
+      .where("[userId+date]")
+      .equals([userId, date])
+      .first();
+  }
+
+  /**
+   * Save or update a journal entry
+   */
+  async saveJournalEntry(
+    entry: Omit<
+      OfflineJournalEntry,
+      "id" | "createdAt" | "updatedAt" | "syncStatus"
+    > & { id?: string },
+  ): Promise<OfflineJournalEntry> {
+    const existing = await this.getJournalEntryByDate(entry.userId, entry.date);
+
+    if (existing) {
+      // Update existing
+      await this.journal.update(existing.id, {
+        content: entry.content,
+        mood: entry.mood,
+        tags: entry.tags,
+        updatedAt: new Date(),
+        syncStatus: "pending",
+      });
+      return (await this.journal.get(existing.id))!;
+    } else {
+      // Create new
+      const id = entry.id || uuidv4();
+      const newEntry: OfflineJournalEntry = {
+        id,
+        date: entry.date,
+        content: entry.content,
+        mood: entry.mood,
+        tags: entry.tags || [],
+        userId: entry.userId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        syncStatus: "pending",
+      };
+      await this.journal.add(newEntry);
+      return newEntry;
+    }
+  }
+
+  /**
+   * Delete a journal entry
+   */
+  async deleteJournalEntry(userId: string, date: string): Promise<boolean> {
+    const entry = await this.getJournalEntryByDate(userId, date);
+    if (entry) {
+      await this.journal.delete(entry.id);
+      await this.addToSyncQueue("delete", "journal", entry.id);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Mark journal entry as synced
+   */
+  async markJournalSynced(id: string): Promise<void> {
+    await this.journal.update(id, {
+      syncStatus: "synced",
+      lastSyncedAt: new Date(),
+    });
+  }
+
+  // ============================================
+  // DAILY TASKS METHODS
+  // ============================================
+
+  /**
+   * Get daily tasks for a specific date
+   */
+  async getDailyTasksForDate(
+    userId: string,
+    date: string,
+  ): Promise<OfflineDailyTasks | undefined> {
+    return await this.dailyTasks
+      .where("[userId+date]")
+      .equals([userId, date])
+      .first();
+  }
+
+  /**
+   * Get daily tasks for a date range
+   */
+  async getDailyTasksRange(
+    userId: string,
+    startDate: string,
+    endDate: string,
+  ): Promise<OfflineDailyTasks[]> {
+    return await this.dailyTasks
+      .where("userId")
+      .equals(userId)
+      .and((dt) => dt.date >= startDate && dt.date <= endDate)
+      .toArray();
+  }
+
+  /**
+   * Get all daily tasks for a user
+   */
+  async getAllDailyTasks(userId: string): Promise<OfflineDailyTasks[]> {
+    return await this.dailyTasks
+      .where("userId")
+      .equals(userId)
+      .reverse()
+      .sortBy("date");
+  }
+
+  /**
+   * Save or update daily tasks for a date
+   */
+  async saveDailyTasks(
+    data: Omit<
+      OfflineDailyTasks,
+      "id" | "createdAt" | "updatedAt" | "syncStatus"
+    > & { id?: string },
+  ): Promise<OfflineDailyTasks> {
+    const existing = await this.getDailyTasksForDate(data.userId, data.date);
+
+    if (existing) {
+      // Update existing
+      await this.dailyTasks.update(existing.id, {
+        tasks: data.tasks,
+        categories: data.categories,
+        updatedAt: new Date(),
+        syncStatus: "pending",
+      });
+      return (await this.dailyTasks.get(existing.id))!;
+    } else {
+      // Create new
+      const id = data.id || uuidv4();
+      const newData: OfflineDailyTasks = {
+        id,
+        date: data.date,
+        tasks: data.tasks || [],
+        categories: data.categories || [
+          { id: "personal", name: "Personal", color: "bg-blue-400" },
+          { id: "work", name: "Work", color: "bg-purple-400" },
+          { id: "health", name: "Health", color: "bg-green-400" },
+        ],
+        userId: data.userId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        syncStatus: "pending",
+      };
+      await this.dailyTasks.add(newData);
+      return newData;
+    }
+  }
+
+  /**
+   * Add a single task to a date
+   */
+  async addTask(
+    userId: string,
+    date: string,
+    task: Omit<OfflineDailyTaskItem, "id" | "createdAt">,
+  ): Promise<OfflineDailyTasks> {
+    const existing = await this.getDailyTasksForDate(userId, date);
+    const newTask: OfflineDailyTaskItem = {
+      id: uuidv4(),
+      content: task.content,
+      completed: task.completed || false,
+      createdAt: Date.now(),
+      categoryId: task.categoryId,
+    };
+
+    if (existing) {
+      const updatedTasks = [...existing.tasks, newTask];
+      await this.dailyTasks.update(existing.id, {
+        tasks: updatedTasks,
+        updatedAt: new Date(),
+        syncStatus: "pending",
+      });
+      return (await this.dailyTasks.get(existing.id))!;
+    } else {
+      return await this.saveDailyTasks({
+        userId,
+        date,
+        tasks: [newTask],
+        categories: [
+          { id: "personal", name: "Personal", color: "bg-blue-400" },
+          { id: "work", name: "Work", color: "bg-purple-400" },
+          { id: "health", name: "Health", color: "bg-green-400" },
+        ],
+      });
+    }
+  }
+
+  /**
+   * Toggle task completion
+   */
+  async toggleTask(
+    userId: string,
+    date: string,
+    taskId: string,
+  ): Promise<OfflineDailyTasks | null> {
+    const existing = await this.getDailyTasksForDate(userId, date);
+    if (!existing) return null;
+
+    const updatedTasks = existing.tasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            completed: !t.completed,
+            completedAt: !t.completed ? Date.now() : undefined,
+          }
+        : t,
+    );
+
+    await this.dailyTasks.update(existing.id, {
+      tasks: updatedTasks,
+      updatedAt: new Date(),
+      syncStatus: "pending",
+    });
+
+    return (await this.dailyTasks.get(existing.id))!;
+  }
+
+  /**
+   * Delete a task
+   */
+  async deleteTask(
+    userId: string,
+    date: string,
+    taskId: string,
+  ): Promise<OfflineDailyTasks | null> {
+    const existing = await this.getDailyTasksForDate(userId, date);
+    if (!existing) return null;
+
+    const updatedTasks = existing.tasks.filter((t) => t.id !== taskId);
+
+    await this.dailyTasks.update(existing.id, {
+      tasks: updatedTasks,
+      updatedAt: new Date(),
+      syncStatus: "pending",
+    });
+
+    return (await this.dailyTasks.get(existing.id))!;
+  }
+
+  /**
+   * Mark daily tasks as synced
+   */
+  async markDailyTasksSynced(id: string): Promise<void> {
+    await this.dailyTasks.update(id, {
+      syncStatus: "synced",
+      lastSyncedAt: new Date(),
+    });
+  }
+
+  // ============================================
+  // UNIFIED SEARCH
+  // ============================================
+
+  /**
+   * Unified search across all content types
+   * Returns results from notes, whiteboards, journal, and daily tasks
+   */
+  async unifiedSearch(
+    userId: string,
+    query: string,
+    filters?: SearchFilters,
+  ): Promise<SearchableItem[]> {
+    const searchTerms = query
+      .toLowerCase()
+      .split(" ")
+      .filter((term) => term.length > 0);
+
+    const results: SearchableItem[] = [];
+    const typesToSearch = filters?.types || [
+      "note",
+      "whiteboard",
+      "journal",
+      "todo",
+    ];
+
+    // Search notes
+    if (typesToSearch.includes("note")) {
+      const notes = await this.getNotes(userId);
+      const matchingNotes = notes.filter((note) => {
+        const searchableText =
+          `${note.title} ${note.content} ${note.tags.join(" ")}`.toLowerCase();
+        return (
+          searchTerms.length === 0 ||
+          searchTerms.every((term) => searchableText.includes(term))
+        );
+      });
+
+      for (const note of matchingNotes) {
+        if (filters?.tags && filters.tags.length > 0) {
+          if (!filters.tags.some((tag) => note.tags.includes(tag))) {
+            continue;
+          }
+        }
+
+        results.push({
+          id: note.id,
+          type: "note" as const,
+          title: note.title,
+          content: note.content,
+          preview: generatePreview(note.content),
+          tags: note.tags,
+          createdAt: note.createdAt,
+          updatedAt: note.updatedAt,
+          syncStatus: note.syncStatus,
+        });
+      }
+    }
+
+    // Search whiteboards
+    if (typesToSearch.includes("whiteboard")) {
+      const whiteboards = await this.getWhiteboards(
+        userId,
+        false,
+        filters?.includeArchived,
+      );
+      const matchingWhiteboards = whiteboards.filter((wb) => {
+        const itemsContent = wb.items.map((item) => item.content).join(" ");
+        const searchableText =
+          `${wb.title} ${itemsContent} ${wb.tags.join(" ")}`.toLowerCase();
+        return (
+          searchTerms.length === 0 ||
+          searchTerms.every((term) => searchableText.includes(term))
+        );
+      });
+
+      for (const wb of matchingWhiteboards) {
+        if (filters?.tags && filters.tags.length > 0) {
+          if (!filters.tags.some((tag) => wb.tags.includes(tag))) {
+            continue;
+          }
+        }
+
+        const itemsPreview = wb.items
+          .slice(0, 3)
+          .map((item) => generatePreview(item.content, 30))
+          .join(" • ");
+
+        results.push({
+          id: wb.id,
+          type: "whiteboard" as const,
+          title: wb.title,
+          content: wb.items.map((item) => item.content).join(" "),
+          preview: itemsPreview || "Empty whiteboard",
+          tags: wb.tags,
+          createdAt: wb.createdAt,
+          updatedAt: wb.updatedAt,
+          syncStatus: wb.syncStatus,
+          itemCount: wb.items.length,
+          thumbnail: wb.thumbnail,
+        });
+      }
+    }
+
+    // Search journal entries
+    if (typesToSearch.includes("journal")) {
+      const journalEntries = await this.getJournalEntries(userId);
+      const matchingEntries = journalEntries.filter((entry) => {
+        const searchableText =
+          `${entry.content} ${entry.tags.join(" ")} ${entry.date}`.toLowerCase();
+        return (
+          searchTerms.length === 0 ||
+          searchTerms.every((term) => searchableText.includes(term))
+        );
+      });
+
+      for (const entry of matchingEntries) {
+        if (filters?.tags && filters.tags.length > 0) {
+          if (!filters.tags.some((tag) => entry.tags.includes(tag))) {
+            continue;
+          }
+        }
+
+        results.push({
+          id: entry.id,
+          type: "journal" as const,
+          title: formatJournalDate(entry.date),
+          content: entry.content,
+          preview: generatePreview(entry.content),
+          tags: entry.tags,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+          date: entry.date,
+          mood: entry.mood,
+        } as JournalSearchItem);
+      }
+    }
+
+    // Search daily tasks
+    if (typesToSearch.includes("todo")) {
+      const allTasks = await this.getAllDailyTasks(userId);
+
+      for (const dayData of allTasks) {
+        const matchingTasks = dayData.tasks.filter((task) => {
+          if (filters?.includeCompleted === false && task.completed) {
+            return false;
+          }
+          const searchableText = task.content.toLowerCase();
+          return (
+            searchTerms.length === 0 ||
+            searchTerms.every((term) => searchableText.includes(term))
+          );
+        });
+
+        for (const task of matchingTasks) {
+          const category = task.categoryId
+            ? dayData.categories.find((c) => c.id === task.categoryId)
+            : undefined;
+
+          results.push({
+            id: task.id,
+            type: "todo" as const,
+            title: task.content,
+            content: task.content,
+            preview: task.content,
+            tags: category ? [category.name] : [],
+            createdAt: new Date(task.createdAt),
+            updatedAt: new Date(task.createdAt),
+            date: dayData.date,
+            completed: task.completed,
+            completedAt: task.completedAt,
+            categoryId: task.categoryId,
+            categoryName: category?.name,
+          } as TodoSearchItem);
+        }
+      }
+    }
+
+    // Sort by updatedAt descending
+    results.sort((a, b) => {
+      const dateA = new Date(a.updatedAt).getTime();
+      const dateB = new Date(b.updatedAt).getTime();
+      return dateB - dateA;
+    });
+
+    return results;
+  }
+}
+
+// Helper function for formatting journal dates
+function formatJournalDate(dateStr: string): string {
+  const date = new Date(dateStr + "T00:00:00");
+  return date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 // Create and export singleton instance

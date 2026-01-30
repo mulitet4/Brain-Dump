@@ -2,10 +2,10 @@
 module.exports = {
   darkMode: ["class"],
   content: [
-    './pages/**/*.{ts,tsx}',
-    './components/**/*.{ts,tsx}',
-    './app/**/*.{ts,tsx}',
-    './src/**/*.{ts,tsx}',
+    "./pages/**/*.{ts,tsx}",
+    "./components/**/*.{ts,tsx}",
+    "./app/**/*.{ts,tsx}",
+    "./src/**/*.{ts,tsx}",
   ],
   prefix: "",
   theme: {
@@ -18,7 +18,48 @@ module.exports = {
     },
     extend: {
       fontFamily: {
-        poppins: ["var(--font-poppins)"],
+        // Base fonts
+        sans: [
+          "var(--font-sans)",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "Helvetica",
+          "Arial",
+          "sans-serif",
+        ],
+        serif: ["var(--font-serif)", "Georgia", "Times New Roman", "serif"],
+        mono: [
+          "var(--font-mono)",
+          "Geist Mono",
+          "SF Mono",
+          "Fira Code",
+          "monospace",
+        ],
+        // Special fonts
+        poppins: ["var(--font-poppins)", "Poppins", "sans-serif"],
+        geist: ["Geist Mono", "SF Mono", "monospace"],
+        // Editor preference fonts
+        "editor-system": ["inherit"],
+        "editor-serif": ["Georgia", "Times New Roman", "serif"],
+        "editor-sans": [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "Helvetica",
+          "Arial",
+          "sans-serif",
+        ],
+        "editor-mono": [
+          "SF Mono",
+          "Fira Code",
+          "Fira Mono",
+          "Roboto Mono",
+          "monospace",
+        ],
+        "editor-geist": ["Geist Mono", "SF Mono", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -77,4 +118,4 @@ module.exports = {
     },
   },
   plugins: [require("tailwindcss-animate")],
-}
+};

@@ -12,7 +12,9 @@ const prefix = process.env.NEXT_PUBLIC_APP_PREFIX || "braindump";
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
   secret: process.env.NEXTAUTH_SECRET,
-  debug: true,
+  debug:
+    process.env.NODE_ENV === "development" &&
+    process.env.NEXTAUTH_DEBUG === "true",
   pages: {
     signIn: "/signin",
   },
@@ -110,7 +112,7 @@ export const authOptions: NextAuthOptions = {
             : [];
           const newScopes = account.scope ? account.scope.split(" ") : [];
           const allScopes = Array.from(
-            new Set([...existingScopes, ...newScopes])
+            new Set([...existingScopes, ...newScopes]),
           );
           const mergedScopes = allScopes.join(" ");
 

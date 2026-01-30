@@ -11,6 +11,7 @@ import Link from "@tiptap/extension-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { usePreferencesStore } from "@/lib/stores/preferences-store";
 import {
   Dialog,
   DialogContent,
@@ -77,6 +78,9 @@ export function NoteEditorSection({
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastContentRef = useRef<string>("");
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const editorFontClass = usePreferencesStore((state) =>
+    state.getEditorFontClass(),
+  );
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasContent, setHasContent] = useState(false);
@@ -148,7 +152,7 @@ export function NoteEditorSection({
         ? "Edit your thought..."
         : "What's on your mind?";
       const placeholderExtension = editor.extensionManager.extensions.find(
-        (ext) => ext.name === "placeholder"
+        (ext) => ext.name === "placeholder",
       );
       if (placeholderExtension) {
         placeholderExtension.options.placeholder = placeholder;
@@ -251,7 +255,7 @@ export function NoteEditorSection({
         }, 100);
       }
     },
-    [editor]
+    [editor],
   );
 
   // Voice recording hook
@@ -323,7 +327,7 @@ export function NoteEditorSection({
 
       if (tagsToAdd.length > 0) {
         const uniqueNewTags = tagsToAdd.filter(
-          (tag) => !currentTags.includes(tag)
+          (tag) => !currentTags.includes(tag),
         );
         onTagsChange([...currentTags, ...uniqueNewTags]);
       }
@@ -508,7 +512,7 @@ export function NoteEditorSection({
 
             {/* Editor - always rendered, just styled differently */}
             <div
-              className={`w-full mx-auto ${
+              className={`w-full mx-auto ${editorFontClass} ${
                 isExpanded
                   ? "opacity-100 pointer-events-auto"
                   : "opacity-0 pointer-events-none"

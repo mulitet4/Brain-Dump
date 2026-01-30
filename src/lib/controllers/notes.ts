@@ -12,7 +12,7 @@ export async function createNote(
   title: string,
   content: string,
   id?: string,
-  tags?: string[]
+  tags?: string[],
 ) {
   // Standardize content format to ensure it's stored as TipTap JSON
   const normalizedContent = normalizeNoteContent(content);
@@ -35,6 +35,7 @@ export async function createNote(
     content: normalizedContent,
     userId,
     tags: finalTags,
+    type: "NOTE", // Explicitly set type to distinguish from journal/todo entries
   };
 
   // Support for offline-generated IDs
@@ -71,7 +72,11 @@ export async function createNote(
 
 export async function getNotes(userId: string) {
   return prisma.note.findMany({
-    where: { userId },
+    where: {
+      userId,
+      // Only return regular notes, not journal entries or todos
+      type: "NOTE",
+    },
     include: {},
     orderBy: {
       createdAt: "desc",
@@ -93,7 +98,7 @@ export async function updateNoteContent(
   title: string,
   content: string,
   userId: string,
-  tags?: string[]
+  tags?: string[],
 ) {
   // Standardize content format to ensure it's stored as TipTap JSON
   const normalizedContent = normalizeNoteContent(content);
@@ -120,7 +125,7 @@ export async function updateNoteContent(
 export async function mergeNotes(
   noteIds: string[],
   userId: string,
-  title?: string
+  title?: string,
 ) {
   // Get all notes
   const notes = await prisma.note.findMany({
@@ -152,7 +157,7 @@ export async function mergeNotes(
           return note.content;
         }
       })
-      .join("\n\n---\n\n")
+      .join("\n\n---\n\n"),
   );
 
   // Create a new note with merged content
