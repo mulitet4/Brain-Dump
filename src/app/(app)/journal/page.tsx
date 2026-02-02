@@ -194,68 +194,48 @@ function JournalPageContent() {
       className="min-h-screen bg-background"
     >
       <div className="max-w-2xl mx-auto p-4 sm:p-6">
-        {/* Header */}
+        {/* Header with Date Navigation */}
         <div className="flex items-center justify-between mb-6">
           <ElegantButton
             onClick={() => router.push("/")}
             icon={<ArrowLeft className="w-4 h-4" />}
             className="!px-3"
           />
-          <div className="flex items-center gap-2">
-            {isSyncing && (
-              <div className="w-1.5 h-1.5 rounded-full bg-foreground/40 animate-pulse" />
-            )}
+
+          {/* Date Navigation Controls */}
+          <div className="flex items-center gap-1">
             <ElegantButton
+              onClick={goToPrevDay}
+              icon={<ChevronLeft className="w-4 h-4" />}
+              className="!px-2 !py-1"
+              aria-label="Previous day"
+            />
+
+            <button
               onClick={() => setShowCalendar(!showCalendar)}
-              icon={<Calendar className="w-4 h-4" />}
-              isActive={showCalendar}
-              className="!px-3"
-              aria-label="Toggle calendar"
+              className="flex items-center gap-2 min-w-[140px] justify-center hover:bg-muted/30 rounded-lg px-2 py-1 transition-colors bg-transparent"
+            >
+              <span className="text-sm font-medium">
+                {formatDate(currentDate)}
+              </span>
+            </button>
+
+            <ElegantButton
+              onClick={goToNextDay}
+              disabled={isToday}
+              icon={<ChevronRight className="w-4 h-4" />}
+              className="!px-2 !py-1"
+              aria-label="Next day"
             />
           </div>
-        </div>
 
-        {/* Date navigation */}
-        <div className="flex items-center justify-center gap-2 mb-6">
-          <button
-            onClick={goToPrevDay}
-            className="p-1.5 rounded-full hover:bg-muted/50 transition-colors bg-transparent"
-            aria-label="Previous day"
-          >
-            <ChevronLeft className="w-4 h-4 text-muted-foreground" />
-          </button>
-          <button
+          <ElegantButton
             onClick={() => setShowCalendar(!showCalendar)}
-            className="flex items-center gap-2 min-w-[140px] justify-center hover:bg-muted/30 rounded-lg px-2 py-1 transition-colors bg-transparent"
-          >
-            <span className="text-sm font-medium">
-              {formatDate(currentDate)}
-            </span>
-            {isToday && (
-              <span className="text-xs text-muted-foreground">Today</span>
-            )}
-          </button>
-          <button
-            onClick={goToNextDay}
-            disabled={isToday}
-            className={cn(
-              "p-1.5 rounded-full hover:bg-muted/50 transition-colors bg-transparent",
-              isToday && "opacity-20 cursor-not-allowed",
-            )}
-            aria-label="Next day"
-          >
-            <ChevronRight className="w-4 h-4 text-muted-foreground" />
-          </button>
-          {!isToday && (
-            <button
-              onClick={() =>
-                setCurrentDate(new Date().toISOString().split("T")[0])
-              }
-              className="ml-2 text-xs text-muted-foreground hover:text-foreground bg-transparent hover:underline"
-            >
-              Today
-            </button>
-          )}
+            icon={<Calendar className="w-4 h-4" />}
+            isActive={showCalendar}
+            className="!px-3"
+            aria-label="Toggle calendar"
+          />
         </div>
 
         {/* Calendar dropdown */}

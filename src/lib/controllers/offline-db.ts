@@ -294,6 +294,190 @@ export class OfflineDatabase extends Dexie {
     return meta?.value;
   }
 
+  // ============================================
+  // CACHE MANAGEMENT FOR SEARCH
+  // ============================================
+
+  /**
+   * Cache freshness threshold in milliseconds (5 minutes)
+   */
+  private static CACHE_STALE_THRESHOLD = 5 * 60 * 1000;
+
+  /**
+   * Get the timestamp when a content type was last synced from server
+   */
+  async getCacheTimestamp(
+    contentType: "notes" | "journal" | "tasks" | "whiteboards",
+    userId: string,
+  ): Promise<number | null> {
+    const key = `cache_${contentType}_${userId}`;
+    const timestamp = await this.getSyncMeta(key);
+    return typeof timestamp === "number" ? timestamp : null;
+  }
+
+  /**
+   * Set the cache timestamp for a content type
+   */
+  async setCacheTimestamp(
+    contentType: "notes" | "journal" | "tasks" | "whiteboards",
+    userId: string,
+  ): Promise<void> {
+    const key = `cache_${contentType}_${userId}`;
+    await this.setSyncMeta(key, Date.now());
+  }
+
+  /**
+   * Check if cache is stale (older than threshold or doesn't exist)
+   */
+  async isCacheStale(
+    contentType: "notes" | "journal" | "tasks" | "whiteboards",
+    userId: string,
+  ): Promise<boolean> {
+    const timestamp = await this.getCacheTimestamp(contentType, userId);
+    if (!timestamp) return true;
+    return Date.now() - timestamp > OfflineDatabase.CACHE_STALE_THRESHOLD;
+  }
+
+  /**
+   * Bulk upsert notes from server (replaces/updates local cache)
+   */
+  async cacheNotesFromServer(
+    userId: string,
+    notes: Array<{
+      id: string;
+      title: string;
+      content: string;
+      tags: string[];
+      createdAt: Date | string;
+      updatedAt: Date | string;
+    }>,
+  ): Promise<void> {
+    await this.transaction("rw", this.notes, async () => {
+      for (const note of notes) {
+        const existing = await this.notes.get(note.id);
+        // Only update if server data is newer or doesn't exist locally
+        if (
+          !existing ||
+          existing.syncStatus === "synced" ||
+          new Date(note.updatedAt) > new Date(existing.updatedAt)
+        ) {
+          await this.notes.put({
+            id: note.id,
+            title: note.title,
+            content: note.content,
+            tags: note.tags || [],
+            userId,
+            createdAt:
+              note.createdAt instanceof Date
+                ? note.createdAt
+                : new Date(note.createdAt),
+            updatedAt:
+              note.updatedAt instanceof Date
+                ? note.updatedAt
+                : new Date(note.updatedAt),
+            syncStatus: "synced",
+          });
+        }
+      }
+    });
+    await this.setCacheTimestamp("notes", userId);
+  }
+
+  /**
+   * Bulk upsert journal entries from server
+   */
+  async cacheJournalFromServer(
+    userId: string,
+    entries: Array<{
+      id: string;
+      date: string;
+      content: string;
+      mood: number;
+      tags: string[];
+      createdAt: Date | string;
+      updatedAt: Date | string;
+    }>,
+  ): Promise<void> {
+    await this.transaction("rw", this.journal, async () => {
+      for (const entry of entries) {
+        const existing = await this.journal.get(entry.id);
+        if (
+          !existing ||
+          existing.syncStatus === "synced" ||
+          new Date(entry.updatedAt) > new Date(existing.updatedAt)
+        ) {
+          await this.journal.put({
+            id: entry.id,
+            date: entry.date,
+            content: entry.content,
+            mood: entry.mood,
+            tags: entry.tags || [],
+            userId,
+            createdAt:
+              entry.createdAt instanceof Date
+                ? entry.createdAt
+                : new Date(entry.createdAt),
+            updatedAt:
+              entry.updatedAt instanceof Date
+                ? entry.updatedAt
+                : new Date(entry.updatedAt),
+            syncStatus: "synced",
+          });
+        }
+      }
+    });
+    await this.setCacheTimestamp("journal", userId);
+  }
+
+  /**
+   * Bulk upsert daily tasks from server
+   */
+  async cacheTasksFromServer(
+    userId: string,
+    tasksData: Array<{
+      id?: string;
+      date: string;
+      tasks: Array<{
+        id: string;
+        content: string;
+        completed: boolean;
+        createdAt: number;
+        completedAt?: number;
+        categoryId?: string;
+      }>;
+      categories?: Array<{
+        id: string;
+        name: string;
+        color: string;
+        icon?: string;
+      }>;
+    }>,
+  ): Promise<void> {
+    await this.transaction("rw", this.dailyTasks, async () => {
+      for (const dayData of tasksData) {
+        // Use compound key lookup
+        const existing = await this.dailyTasks
+          .where("[userId+date]")
+          .equals([userId, dayData.date])
+          .first();
+
+        if (!existing || existing.syncStatus === "synced") {
+          await this.dailyTasks.put({
+            id: existing?.id || dayData.id || `tasks-${userId}-${dayData.date}`,
+            date: dayData.date,
+            tasks: dayData.tasks || [],
+            categories: dayData.categories || [],
+            userId,
+            createdAt: existing?.createdAt || new Date(),
+            updatedAt: new Date(),
+            syncStatus: "synced",
+          });
+        }
+      }
+    });
+    await this.setCacheTimestamp("tasks", userId);
+  }
+
   // Note management methods
   async createNote(
     title: string,

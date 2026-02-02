@@ -17,9 +17,6 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { motion } from "framer-motion";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 import { useUnifiedSearchStore } from "@/lib/stores/unified-search-store";
-import { useWhiteboardStore } from "@/lib/stores/whiteboard-store";
-import { useJournalStore } from "@/lib/stores/journal-store";
-import { useDailyTasksStore } from "@/lib/stores/daily-tasks-store";
 import { OfflineNote } from "@/lib/controllers/offline-db";
 import { SearchableItem } from "@/lib/types/search";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,6 +25,7 @@ import { LayoutGrid, Mic, ListTodo, BookOpen } from "lucide-react";
 // Component imports
 import { MainHeader } from "@/components/app/main-header";
 import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
+import { RadialModuleMenu } from "@/components/app/radial-module-menu";
 import { NotesGrid } from "@/components/app/notes/notes-grid";
 import { UnifiedSearchGrid } from "@/components/app/notes/unified-search-grid";
 import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
@@ -99,12 +97,8 @@ function HomePageContent() {
     isSearching,
     search: performSearch,
     clearSearch,
+    warmCache,
   } = useUnifiedSearchStore();
-
-  // Fetch whiteboards/journal/tasks for search
-  const { fetchWhiteboards } = useWhiteboardStore();
-  const { fetchEntries: fetchJournalEntries } = useJournalStore();
-  const { initializeWithSync: initializeTasks } = useDailyTasksStore();
 
   const isLoading = notesLoading && status === "loading";
 
@@ -163,15 +157,16 @@ function HomePageContent() {
         }, 1000);
       }
 
-      // CLOUD-FIRST: Always force fetch from cloud when authenticated user loads the page
-      // This ensures we always have the latest data from the server
-      // Also fetch data for unified search
-      Promise.all([
-        fetchNotes(true),
-        fetchWhiteboards(),
-        fetchJournalEntries(),
-        initializeTasks(),
-      ]).finally(() => setIsInitialLoading(false));
+      // Fetch notes from cloud (primary data)
+      // Other content types (journal, tasks, whiteboards) will be cached lazily
+      // when search is used, via the warmCache mechanism
+      fetchNotes(true).finally(() => {
+        setIsInitialLoading(false);
+        // Warm the search cache in background after initial load
+        if (session.user.id) {
+          warmCache(session.user.id);
+        }
+      });
     } else if (status === "unauthenticated") {
       const guestId =
         localStorage.getItem("guestUserId") || `guest-${Date.now()}`;
@@ -184,15 +179,7 @@ function HomePageContent() {
         setIsInitialLoading(false);
       }
     }
-  }, [
-    session?.user,
-    status,
-    fetchNotes,
-    notesNeedLoad,
-    fetchWhiteboards,
-    fetchJournalEntries,
-    initializeTasks,
-  ]);
+  }, [session?.user, status, fetchNotes, notesNeedLoad, warmCache]);
 
   // Restore pending note content after login
   useEffect(() => {
@@ -570,41 +557,7 @@ function HomePageContent() {
           }`}
         >
           {/* Create Note Button (when not in search mode) */}
-          {!isSearchMode && (
-            <div className="max-w-md w-full">
-              <div className="relative flex flex-col items-center justify-center gap-3 rounded-2xl w-full">
-                {/* Main AI Button */}
-                <SpaciousAiButton
-                  onClick={() => router.push("/editor")}
-                  className="w-full sm:w-auto"
-                  text="What's on your mind?"
-                />
-
-                {/* Secondary buttons - 2x2 grid on mobile, row on desktop */}
-                <div className="grid grid-cols-2 sm:flex sm:flex-row items-center justify-center gap-3">
-                  {/* Left group: Whiteboard + Journal */}
-                  <SpaciousAiButton
-                    icon={<LayoutGrid className="h-5 w-5" />}
-                    onClick={() => router.push("/whiteboard")}
-                  />
-                  <SpaciousAiButton
-                    icon={<BookOpen className="h-5 w-5" />}
-                    onClick={() => router.push("/journal")}
-                  />
-
-                  {/* Right group: Daily Tasks + Voice */}
-                  <SpaciousAiButton
-                    icon={<ListTodo className="h-5 w-5" />}
-                    onClick={() => router.push("/daily-tasks")}
-                  />
-                  <SpaciousAiButton
-                    icon={<Mic className="h-5 w-5" />}
-                    onClick={() => router.push("/editor")}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+          {!isSearchMode && <RadialModuleMenu />}
 
           {/* Unified Search Results (includes notes, whiteboards, todos, journal) */}
           {isSearchMode && (

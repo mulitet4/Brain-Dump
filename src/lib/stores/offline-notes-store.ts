@@ -5,6 +5,25 @@ import { offlineDB, OfflineNote } from "@/lib/controllers/offline-db";
 import { syncService, SyncStatus } from "@/lib/controllers/sync-service";
 import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
+import { useUnifiedSearchStore } from "./unified-search-store";
+
+/**
+ * Refresh unified search cache after note mutations
+ */
+function refreshUnifiedSearch() {
+  try {
+    if (typeof window !== "undefined") {
+      const userId =
+        sessionStorage.getItem("userId") || localStorage.getItem("userId");
+
+      if (userId && !userId.startsWith("guest-")) {
+        useUnifiedSearchStore.getState().refreshCache(userId, "notes");
+      }
+    }
+  } catch (error) {
+    console.error("Failed to refresh unified search cache:", error);
+  }
+}
 
 interface OfflineNoteWithTags extends OfflineNote {
   tags: string[];
@@ -22,18 +41,18 @@ interface OfflineNotesState {
   addNote: (
     title: string,
     content: string,
-    tags?: string[]
+    tags?: string[],
   ) => Promise<OfflineNote | null>;
   addOfflineNote: (
     title: string,
     content: string,
-    tags?: string[]
+    tags?: string[],
   ) => Promise<OfflineNote | null>;
   updateNote: (
     noteId: string,
     title: string,
     content: string,
-    tags?: string[]
+    tags?: string[],
   ) => Promise<OfflineNote | null>;
   deleteNote: (noteId: string) => Promise<boolean>;
   batchDeleteNotes: (noteIds: string[]) => Promise<boolean>;
@@ -143,7 +162,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
                 // Notify about conflicts if any
                 if (result.conflicts && result.conflicts.length > 0) {
                   toast.info(
-                    `${result.conflicts.length} conflict(s) detected. Check notes starting with [Conflict].`
+                    `${result.conflicts.length} conflict(s) detected. Check notes starting with [Conflict].`,
                   );
                 }
 
@@ -152,7 +171,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             } catch (cloudError) {
               console.warn(
                 "Cloud sync failed, keeping offline data:",
-                cloudError
+                cloudError,
               );
               // Keep offline data, just update sync status
               set({
@@ -232,7 +251,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             title,
             normalizedContent,
             userId,
-            finalTags
+            finalTags,
           );
 
           if (newNote) {
@@ -243,6 +262,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
             // Trigger background sync
             syncService.triggerSync();
+
+            // Refresh unified search cache
+            refreshUnifiedSearch();
           }
 
           if (newNote) {
@@ -262,7 +284,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       addOfflineNote: async (
         title: string,
         content: string,
-        tags?: string[]
+        tags?: string[],
       ) => {
         try {
           // Get user ID (could be guest ID)
@@ -295,7 +317,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             title,
             normalizedContent,
             finalUserId,
-            finalTags
+            finalTags,
           );
 
           if (newNote) {
@@ -351,7 +373,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
                 guestNote.title,
                 guestNote.content,
                 currentUserId,
-                guestNote.tags || []
+                guestNote.tags || [],
               );
             } catch (error) {
               console.error("Error syncing guest note:", error);
@@ -372,7 +394,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           await get().fetchNotes(true);
 
           toast.success(
-            `Synced ${guestNotes.length} offline notes to your account!`
+            `Synced ${guestNotes.length} offline notes to your account!`,
           );
         } catch (error) {
           console.error("Error syncing offline notes:", error);
@@ -384,7 +406,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         noteId: string,
         title: string,
         content: string,
-        tags?: string[]
+        tags?: string[],
       ) => {
         try {
           // Normalize content to TipTap JSON format
@@ -400,12 +422,15 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             // Update in store
             set((state) => ({
               notes: state.notes.map((note) =>
-                note.id === noteId ? { ...note, ...updatedNote } : note
+                note.id === noteId ? { ...note, ...updatedNote } : note,
               ),
             }));
 
             // Trigger background sync
             syncService.triggerSync();
+
+            // Refresh unified search cache
+            refreshUnifiedSearch();
           }
 
           return updatedNote;
@@ -428,6 +453,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           // Trigger background sync
           syncService.triggerSync();
 
+          // Refresh unified search cache
+          refreshUnifiedSearch();
+
           return true;
         } catch (error) {
           console.error("Error deleting note:", error);
@@ -448,6 +476,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
           // Trigger background sync
           syncService.triggerSync();
+
+          // Refresh unified search cache
+          refreshUnifiedSearch();
 
           return true;
         } catch (error) {
@@ -481,6 +512,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           console.error("Error merging notes:", error);
           set({ error: "Failed to merge notes" });
           return null;
+        } finally {
+          // Refresh unified search cache after merge
+          refreshUnifiedSearch();
         }
       },
 
@@ -490,7 +524,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           const currentNotes = get().notes;
 
           const results = currentNotes.filter((note) =>
-            note.content.toLowerCase().includes(query.toLowerCase())
+            note.content.toLowerCase().includes(query.toLowerCase()),
           );
 
           return results;
@@ -527,6 +561,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       partialize: (state) => ({
         lastFetched: state.lastFetched,
       }),
-    }
-  )
+    },
+  ),
 );

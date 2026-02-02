@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ElegantButton } from "@/components/app/buttons/elegant-button";
 
 /** Get days in month */
 function getDaysInMonth(year: number, month: number): number {
@@ -192,28 +193,20 @@ export function MiniCalendar({
   return (
     <div
       className={cn(
-        // Container styles matching elegant button aesthetics
-        "p-4 rounded-2xl",
-        "bg-card border border-border",
-        "shadow-[0px_3px_0px_0px_rgba(200,200,200)] shadow-border",
-        "dark:shadow-none",
+        // Container styles matching settings page card aesthetics
+        "p-4 pb-6 rounded-xl card-style",
         className,
       )}
     >
       {/* Header with month/year and navigation */}
       <div className="flex items-center justify-between mb-3">
         {/* Prev month button */}
-        <button
+        <ElegantButton
           onClick={navigatePrevMonth}
-          className={cn(
-            "p-1.5 rounded-lg bg-transparent",
-            "hover:bg-muted/60 active:scale-95",
-            "transition-all duration-150",
-          )}
+          icon={<ChevronLeft className="w-4 h-4" />}
+          className="!px-2 !py-1"
           aria-label="Previous month"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
+        />
 
         {/* Month/Year display - clickable to go to today */}
         <button
@@ -230,17 +223,12 @@ export function MiniCalendar({
         </button>
 
         {/* Next month button */}
-        <button
+        <ElegantButton
           onClick={navigateNextMonth}
-          className={cn(
-            "p-1.5 rounded-lg bg-transparent",
-            "hover:bg-muted/60 active:scale-95",
-            "transition-all duration-150",
-          )}
+          icon={<ChevronRight className="w-4 h-4" />}
+          className="!px-2 !py-1"
           aria-label="Next month"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
+        />
       </div>
 
       {/* Day labels */}
@@ -258,18 +246,11 @@ export function MiniCalendar({
       {/* Calendar grid */}
       <div className="grid grid-cols-7 gap-1">{calendarDays}</div>
 
-      {/* Optional: Today button when viewing different month */}
-      {!isCurrentMonthView && (
-        <button
-          onClick={goToToday}
-          className={cn(
-            "w-full mt-3 py-1.5 rounded-lg text-xs font-medium",
-            "bg-muted/40 hover:bg-muted/60",
-            "transition-all duration-150 active:scale-[0.98]",
-          )}
-        >
+      {/* Optional: Today button when current date is not today */}
+      {currentDate !== todayDate.str && (
+        <ElegantButton onClick={goToToday} className="w-full mt-3 !text-xs">
           Jump to Today
-        </button>
+        </ElegantButton>
       )}
     </div>
   );

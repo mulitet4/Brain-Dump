@@ -129,7 +129,7 @@ function TaskItem({
               setIsEditing(false);
             }
           }}
-          className="flex-1 h-7 bg-transparent border-0 px-0 text-sm focus-visible:ring-0"
+          className="flex-1 h-7 bg-transparent border-0 px-0 text-sm focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none shadow-none"
         />
       ) : (
         <span
@@ -153,12 +153,43 @@ function TaskItem({
   );
 }
 
+/** Progress bar component */
+function TaskProgressBar({
+  completed,
+  total,
+}: {
+  completed: number;
+  total: number;
+}) {
+  const percentage = total > 0 ? (completed / total) * 100 : 0;
+
+  return (
+    <div className="w-full flex items-center gap-3">
+      <span className="text-xs text-muted-foreground whitespace-nowrap">
+        {completed}/{total} completed
+      </span>
+      <div className="flex-1 h-1 bg-muted/30 rounded-full overflow-hidden">
+        <motion.div
+          className="h-full bg-foreground/60 rounded-full"
+          initial={{ width: 0 }}
+          animate={{ width: `${percentage}%` }}
+          transition={{ duration: 0.3, ease: "easeOut" }}
+        />
+      </div>
+      <span className="text-xs text-muted-foreground whitespace-nowrap">
+        {Math.round(percentage)}%
+      </span>
+    </div>
+  );
+}
+
 function DailyTasksPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [newTask, setNewTask] = useState("");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [showCalendar, setShowCalendar] = useState(false);
+  const [isMovingTasks, setIsMovingTasks] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -170,6 +201,7 @@ function DailyTasksPageContent() {
     toggleTask,
     deleteTask,
     clearCompletedTasks,
+    moveIncompleteTasks,
     initializeWithSync,
     setSelectedDate,
     goToToday,
@@ -214,6 +246,21 @@ function DailyTasksPageContent() {
 
   const isToday = selectedDate === getTodayDateString();
 
+  // Count incomplete tasks from previous dates
+  const incompleteFromPreviousDates = useMemo(
+    () => tasks.filter((t) => !t.completed && t.date < selectedDate).length,
+    [tasks, selectedDate],
+  );
+
+  const handleMoveIncompleteTasks = useCallback(async () => {
+    setIsMovingTasks(true);
+    try {
+      await moveIncompleteTasks(selectedDate);
+    } finally {
+      setIsMovingTasks(false);
+    }
+  }, [moveIncompleteTasks, selectedDate]);
+
   useEffect(() => {
     initializeWithSync().then(() => {
       setIsInitialLoading(false);
@@ -240,28 +287,50 @@ function DailyTasksPageContent() {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen bg-background"
+      className="min-h-screen bg-background flex flex-col"
     >
-      <div className="max-w-lg mx-auto p-4 sm:p-6">
-        {/* Header */}
+      <div className="max-w-lg mx-auto w-full flex flex-col flex-1 p-4 sm:p-6">
+        {/* Header with Date Navigation */}
         <div className="flex items-center justify-between mb-4">
           <ElegantButton
             onClick={() => router.push("/")}
             icon={<ArrowLeft className="w-4 h-4" />}
             className="!px-3"
           />
-          <div className="flex items-center gap-2">
-            {isSyncing && (
-              <div className="w-1.5 h-1.5 rounded-full bg-foreground/40 animate-pulse" />
-            )}
+
+          {/* Date Navigation Controls */}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={goToPreviousDay}
+              className="p-1 hover:bg-muted/50 rounded-lg transition-colors"
+              aria-label="Previous day"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
             <ElegantButton
               onClick={() => setShowCalendar(!showCalendar)}
-              icon={<Calendar className="w-4 h-4" />}
-              isActive={showCalendar}
-              className="!px-3"
-              aria-label="Toggle calendar"
-            />
+              className="min-w-[140px] !text-sm !px-2 !py-1"
+            >
+              {formatDateDisplay(selectedDate)}
+            </ElegantButton>
+
+            <button
+              onClick={goToNextDay}
+              className="p-1 hover:bg-muted/50 rounded-lg transition-colors"
+              aria-label="Next day"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
+
+          <ElegantButton
+            onClick={() => setShowCalendar(!showCalendar)}
+            icon={<Calendar className="w-4 h-4" />}
+            isActive={showCalendar}
+            className="!px-3"
+            aria-label="Toggle calendar"
+          />
         </div>
 
         {/* Calendar (collapsible) */}
@@ -271,7 +340,7 @@ function DailyTasksPageContent() {
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              className="overflow-hidden mb-4"
+              className="mb-4"
             >
               <MiniCalendar
                 currentDate={selectedDate}
@@ -285,43 +354,6 @@ function DailyTasksPageContent() {
           )}
         </AnimatePresence>
 
-        {/* Date Navigation */}
-        <div className="flex items-center justify-center gap-2 mb-6">
-          <button
-            onClick={goToPreviousDay}
-            className="p-1.5 rounded-full hover:bg-muted/50 transition-colors bg-transparent"
-            aria-label="Previous day"
-          >
-            <ChevronLeft className="w-4 h-4 text-muted-foreground" />
-          </button>
-
-          <button
-            onClick={() => setShowCalendar(!showCalendar)}
-            className="flex items-center gap-2 min-w-[140px] justify-center hover:bg-muted/30 rounded-lg px-2 py-1 transition-colors bg-transparent"
-          >
-            <span className="text-sm font-medium">
-              {formatDateDisplay(selectedDate)}
-            </span>
-          </button>
-
-          <button
-            onClick={goToNextDay}
-            className="p-1.5 rounded-full hover:bg-muted/50 transition-colors bg-transparent"
-            aria-label="Next day"
-          >
-            <ChevronRight className="w-4 h-4 text-muted-foreground" />
-          </button>
-
-          {!isToday && (
-            <button
-              onClick={goToToday}
-              className="ml-2 text-xs text-muted-foreground hover:text-foreground bg-transparent hover:underline"
-            >
-              Today
-            </button>
-          )}
-        </div>
-
         {/* Input */}
         <div className="mb-6">
           <Input
@@ -330,42 +362,74 @@ function DailyTasksPageContent() {
             onChange={(e) => setNewTask(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAddTask()}
             placeholder={`Add a task for ${formatDateDisplay(selectedDate).toLowerCase()}...`}
-            className="bg-transparent border-0 border-b border-border/30 rounded-none px-0 focus-visible:ring-0 focus-visible:border-foreground/50"
+            className="bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none shadow-none"
           />
         </div>
 
-        {/* Tasks */}
-        <div className="space-y-1">
-          <AnimatePresence mode="popLayout">
-            {tasksForSelectedDate.length === 0 ? (
-              <p className="text-sm text-muted-foreground/50 text-center py-8">
-                No tasks for {formatDateDisplay(selectedDate).toLowerCase()}
-              </p>
-            ) : (
-              tasksForSelectedDate.map((task) => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  onToggle={() => toggleTask(task.id)}
-                  onDelete={() => deleteTask(task.id)}
-                  onUpdate={(content) => updateTask(task.id, content)}
-                />
-              ))
-            )}
-          </AnimatePresence>
+        {/* Tasks - Scrollable area */}
+        <div className="flex-1 overflow-y-auto mb-4">
+          <div className="space-y-1">
+            <AnimatePresence mode="popLayout">
+              {tasksForSelectedDate.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  className="text-center py-8"
+                >
+                  <p className="text-sm text-muted-foreground/50 mb-4">
+                    No tasks for {formatDateDisplay(selectedDate).toLowerCase()}
+                  </p>
+                  {incompleteFromPreviousDates > 0 && (
+                    <ElegantButton
+                      onClick={handleMoveIncompleteTasks}
+                      disabled={isMovingTasks}
+                      className="text-xs"
+                    >
+                      {isMovingTasks
+                        ? "Moving..."
+                        : `Move ${incompleteFromPreviousDates} incomplete task${incompleteFromPreviousDates !== 1 ? "s" : ""} here`}
+                    </ElegantButton>
+                  )}
+                </motion.div>
+              ) : (
+                tasksForSelectedDate.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    onToggle={() => toggleTask(task.id)}
+                    onDelete={() => deleteTask(task.id)}
+                    onUpdate={(content) => updateTask(task.id, content)}
+                  />
+                ))
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
-        {/* Footer */}
-        {completedCount > 0 && (
-          <div className="mt-6 pt-4 border-t border-border/10 text-center">
-            <button
-              onClick={handleClearCompleted}
-              className="text-xs text-muted-foreground hover:text-foreground bg-transparent"
-            >
-              Clear completed ({completedCount})
-            </button>
-          </div>
-        )}
+        {/* Progress Bar and Footer - Sticky at bottom */}
+        <div className="flex-shrink-0 space-y-4">
+          {/* Progress Bar */}
+          {tasksForSelectedDate.length > 0 && (
+            <div className="pb-2">
+              <TaskProgressBar
+                completed={completedCount}
+                total={tasksForSelectedDate.length}
+              />
+            </div>
+          )}
+
+          {/* Clear completed button */}
+          {completedCount > 0 && (
+            <div className="pt-2 border-t border-border/10 text-center">
+              <button
+                onClick={handleClearCompleted}
+                className="text-xs text-muted-foreground hover:text-foreground bg-transparent"
+              >
+                Clear completed ({completedCount})
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </motion.div>
   );

@@ -105,6 +105,12 @@ const MOOD_EMOJIS: Record<number, string> = {
   5: "😄",
 };
 
+/** Format date string (YYYY-MM-DD) to readable format (e.g., "Feb 1") */
+function formatDateShort(dateStr: string): string {
+  const date = new Date(dateStr + "T00:00:00");
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 /**
  * Unified search grid component that displays results from all content types
  * Uses the same masonry layout as NotesGrid but with type-specific rendering
@@ -206,56 +212,76 @@ export function UnifiedSearchGrid({
               }`}
             >
               <CardContent className="p-2 sm:p-3 md:p-4 flex flex-col h-full">
-                {/* Type indicator badge */}
-                <div className="flex items-center gap-1.5 mb-2">
-                  <Badge
-                    variant="secondary"
-                    className="text-[10px] px-1.5 py-0 h-5 gap-1"
-                  >
-                    {getItemTypeIcon(item.type)}
-                    {getItemTypeLabel(item.type)}
-                  </Badge>
+                {/* Title for whiteboard / Date header for journal & todo */}
+                {isWhiteboard && item.title && (
+                  <h3 className="font-medium text-sm mb-1.5 line-clamp-1">
+                    {item.title}
+                  </h3>
+                )}
 
-                  {/* Todo completion status */}
-                  {isTodo && (
-                    <span className="flex items-center">
-                      {(item as TodoSearchItem).completed ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
-                      ) : (
-                        <Circle className="h-3.5 w-3.5 text-muted-foreground" />
-                      )}
+                {/* Date header for journal/todo */}
+                {(isJournal || isTodo) && (
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <span className="font-medium text-sm">
+                      {isJournal && (item as JournalSearchItem).date
+                        ? formatDateShort((item as JournalSearchItem).date)
+                        : isTodo && (item as TodoSearchItem).date
+                          ? formatDateShort((item as TodoSearchItem).date)
+                          : ""}
                     </span>
-                  )}
 
-                  {/* Journal mood */}
-                  {isJournal && (item as JournalSearchItem).mood && (
-                    <span className="text-sm">
-                      {MOOD_EMOJIS[(item as JournalSearchItem).mood] || "😐"}
-                    </span>
-                  )}
-
-                  {/* Whiteboard item count */}
-                  {isWhiteboard &&
-                    (item as WhiteboardSearchItem).itemCount > 0 && (
-                      <span className="text-[10px] text-muted-foreground">
-                        {(item as WhiteboardSearchItem).itemCount} items
+                    {/* Journal mood inline */}
+                    {isJournal && (item as JournalSearchItem).mood && (
+                      <span className="text-sm">
+                        {MOOD_EMOJIS[(item as JournalSearchItem).mood] || "😐"}
                       </span>
                     )}
-                </div>
+
+                    {/* Todo completion count */}
+                    {isTodo && (item as TodoSearchItem).tasks && (
+                      <span className="text-[10px] text-muted-foreground">
+                        {(item as TodoSearchItem).completedCount}/
+                        {(item as TodoSearchItem).totalCount} done
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Content preview */}
                 <div
-                  className={`flex-grow text-xs sm:text-sm text-foreground/90 break-words w-full max-w-full ${
-                    isTodo && (item as TodoSearchItem).completed
-                      ? "line-through opacity-60"
-                      : ""
-                  }`}
+                  className={`flex-grow text-xs sm:text-sm text-foreground/90 break-words w-full max-w-full`}
                 >
                   {isNote ? (
                     <NoteContentRenderer
                       content={getContentExcerpt(item.content, 150)}
                       className="prose-xs prose-p:my-1 max-w-full"
                     />
+                  ) : isTodo && (item as TodoSearchItem).tasks ? (
+                    // Render grouped tasks as a list
+                    <ul className="space-y-1">
+                      {(item as TodoSearchItem).tasks
+                        .slice(0, 4)
+                        .map((task) => (
+                          <li
+                            key={task.id}
+                            className={`flex items-start gap-1.5 ${
+                              task.completed ? "line-through opacity-60" : ""
+                            }`}
+                          >
+                            {task.completed ? (
+                              <CheckCircle2 className="h-3 w-3 mt-0.5 text-green-500 flex-shrink-0" />
+                            ) : (
+                              <Circle className="h-3 w-3 mt-0.5 text-muted-foreground flex-shrink-0" />
+                            )}
+                            <span className="line-clamp-1">{task.content}</span>
+                          </li>
+                        ))}
+                      {(item as TodoSearchItem).tasks.length > 4 && (
+                        <li className="text-muted-foreground text-[10px]">
+                          +{(item as TodoSearchItem).tasks.length - 4} more
+                        </li>
+                      )}
+                    </ul>
                   ) : (
                     <p className="line-clamp-4">
                       {item.preview || getContentExcerpt(item.content, 150)}
@@ -273,44 +299,38 @@ export function UnifiedSearchGrid({
                       })}
                     </span>
 
-                    {/* Journal date */}
-                    {isJournal && (item as JournalSearchItem).date && (
-                      <span className="text-xs text-muted-foreground">
-                        • {(item as JournalSearchItem).date}
-                      </span>
-                    )}
-
-                    {/* Todo date */}
-                    {isTodo && (item as TodoSearchItem).date && (
-                      <span className="text-xs text-muted-foreground">
-                        • {(item as TodoSearchItem).date}
-                      </span>
-                    )}
-
-                    {/* Todo category */}
-                    {isTodo && (item as TodoSearchItem).categoryName && (
-                      <Badge variant="outline" className="text-[10px] h-4">
-                        {(item as TodoSearchItem).categoryName}
-                      </Badge>
-                    )}
+                    {/* Whiteboard item count */}
+                    {isWhiteboard &&
+                      (item as WhiteboardSearchItem).itemCount > 0 && (
+                        <span className="text-[10px] text-muted-foreground">
+                          • {(item as WhiteboardSearchItem).itemCount} items
+                        </span>
+                      )}
                   </div>
 
-                  {/* Tags */}
-                  <div className="flex flex-wrap gap-1 max-w-full">
-                    {item.tags?.slice(0, 2).map((tag) => (
-                      <Badge
-                        key={tag}
-                        variant="outline"
-                        className="text-xs truncate max-w-[60px]"
-                      >
-                        #{tag}
-                      </Badge>
-                    ))}
-                    {item.tags && item.tags.length > 2 && (
-                      <Badge variant="outline" className="text-xs">
-                        +{item.tags.length - 2}
-                      </Badge>
-                    )}
+                  <div className="flex items-center gap-1.5">
+                    {/* Tags */}
+                    <div className="flex flex-wrap gap-1 max-w-full">
+                      {item.tags?.slice(0, 2).map((tag) => (
+                        <Badge
+                          key={tag}
+                          variant="outline"
+                          className="text-xs truncate max-w-[60px]"
+                        >
+                          #{tag}
+                        </Badge>
+                      ))}
+                      {item.tags && item.tags.length > 2 && (
+                        <Badge variant="outline" className="text-xs">
+                          +{item.tags.length - 2}
+                        </Badge>
+                      )}
+                    </div>
+
+                    {/* Type icon in bottom right */}
+                    <span className="text-muted-foreground/60 ml-1">
+                      {getItemTypeIcon(item.type)}
+                    </span>
                   </div>
                 </div>
               </CardContent>

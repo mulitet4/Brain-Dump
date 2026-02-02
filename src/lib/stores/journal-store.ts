@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { offlineDB, OfflineJournalEntry } from "@/lib/controllers/offline-db";
+import { useUnifiedSearchStore } from "./unified-search-store";
 
 /**
  * Get the current user ID from storage
@@ -107,6 +108,20 @@ function toOfflineEntry(
     updatedAt: new Date(entry.updatedAt),
     syncStatus: "pending" as const,
   };
+}
+
+/**
+ * Refresh unified search cache after journal mutations
+ */
+function refreshUnifiedSearch() {
+  try {
+    const userId = getCurrentUserId();
+    if (userId && userId !== "server-side" && userId !== "anonymous") {
+      useUnifiedSearchStore.getState().refreshCache(userId, "journal");
+    }
+  } catch (error) {
+    console.error("Failed to refresh unified search cache:", error);
+  }
 }
 
 export const useJournalStore = create<JournalState>()((set, get) => ({
@@ -236,6 +251,9 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
         tags: savedEntry.tags || [],
         userId: savedEntry.userId || getCurrentUserId(),
       });
+
+      // Refresh unified search cache
+      refreshUnifiedSearch();
     } catch (error) {
       console.error("Failed to sync journal entry:", error);
       set({ isSyncing: false, syncError: "Failed to save" });
@@ -275,6 +293,9 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
       }
 
       set({ isSyncing: false, lastSyncedAt: Date.now() });
+
+      // Refresh unified search cache
+      refreshUnifiedSearch();
     } catch (error) {
       console.error("Failed to delete journal entry:", error);
       // Restore entry on failure

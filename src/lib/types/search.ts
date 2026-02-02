@@ -43,12 +43,30 @@ export interface WhiteboardSearchItem extends SearchableItemBase {
 }
 
 /**
- * Todo/Daily Task search result
+ * Individual task within a grouped todo item
+ */
+export interface TodoTaskItem {
+  id: string;
+  content: string;
+  completed: boolean;
+  completedAt?: number;
+  categoryId?: string;
+  categoryName?: string;
+}
+
+/**
+ * Todo/Daily Task search result - groups all tasks for a single date
  */
 export interface TodoSearchItem extends SearchableItemBase {
   type: "todo";
   date: string; // YYYY-MM-DD format
-  completed: boolean;
+  /** All tasks for this date */
+  tasks: TodoTaskItem[];
+  /** Summary stats */
+  completedCount: number;
+  totalCount: number;
+  // Legacy fields for backward compatibility (deprecated)
+  completed?: boolean;
   completedAt?: number;
   categoryId?: string;
   categoryName?: string;

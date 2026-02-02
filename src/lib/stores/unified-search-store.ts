@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { offlineDB } from "@/lib/controllers/offline-db";
-import { useDailyTasksStore } from "@/lib/stores/daily-tasks-store";
 import { useWhiteboardStore } from "@/lib/stores/whiteboard-store";
 import type {
   SearchableItem,
@@ -42,6 +41,10 @@ interface UnifiedSearchState {
   isSearching: boolean;
   activeFilters: SearchFilters;
   recentSearches: string[];
+  // Track if we're doing a background refresh
+  isBackgroundSyncing: boolean;
+  // Track last search time to debounce
+  lastSearchTime: number;
 
   // Actions
   setQuery: (query: string) => void;
@@ -50,6 +53,100 @@ interface UnifiedSearchState {
   clearSearch: () => void;
   addRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
+  // Pre-warm the cache in background (call on app load)
+  warmCache: (userId: string) => Promise<void>;
+  // Refresh cache after mutations (called by other stores)
+  refreshCache: (
+    userId: string,
+    type?: "notes" | "journal" | "tasks",
+  ) => Promise<void>;
+}
+
+/**
+ * Background sync helper - fetches from server and updates cache
+ * Returns the fetched data for immediate use
+ */
+async function backgroundSyncNotes(userId: string): Promise<
+  Array<{
+    id: string;
+    title: string;
+    content: string;
+    tags: string[];
+    createdAt: Date | string;
+    updatedAt: Date | string;
+  }>
+> {
+  try {
+    const response = await fetch("/api/notes");
+    if (response.ok) {
+      const notes = await response.json();
+      // Update cache in background
+      offlineDB.cacheNotesFromServer(userId, notes).catch(console.error);
+      return notes;
+    }
+  } catch (error) {
+    console.error("[UnifiedSearch] Background sync notes failed:", error);
+  }
+  return [];
+}
+
+async function backgroundSyncJournal(userId: string): Promise<
+  Array<{
+    id: string;
+    date: string;
+    content: string;
+    mood: number;
+    tags: string[];
+    createdAt: string;
+    updatedAt: string;
+  }>
+> {
+  try {
+    const response = await fetch("/api/journal");
+    if (response.ok) {
+      const entries = await response.json();
+      offlineDB.cacheJournalFromServer(userId, entries).catch(console.error);
+      return entries;
+    }
+  } catch (error) {
+    console.error("[UnifiedSearch] Background sync journal failed:", error);
+  }
+  return [];
+}
+
+async function backgroundSyncTasks(userId: string): Promise<
+  Array<{
+    id: string;
+    date: string;
+    tasks: Array<{
+      id: string;
+      content: string;
+      completed: boolean;
+      createdAt: number;
+      completedAt?: number;
+    }>;
+  }>
+> {
+  try {
+    const today = new Date();
+    const oneYearAgo = new Date(today.getTime() - 365 * 24 * 60 * 60 * 1000);
+    const startDate = oneYearAgo.toISOString().split("T")[0];
+    const endDate = today.toISOString().split("T")[0];
+
+    const response = await fetch(
+      `/api/daily-tasks?startDate=${startDate}&endDate=${endDate}`,
+    );
+    if (response.ok) {
+      const tasksData = await response.json();
+      if (Array.isArray(tasksData)) {
+        offlineDB.cacheTasksFromServer(userId, tasksData).catch(console.error);
+        return tasksData;
+      }
+    }
+  } catch (error) {
+    console.error("[UnifiedSearch] Background sync tasks failed:", error);
+  }
+  return [];
 }
 
 export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
@@ -58,9 +155,54 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
   isSearching: false,
   activeFilters: {},
   recentSearches: [],
+  isBackgroundSyncing: false,
+  lastSearchTime: 0,
 
   setQuery: (query: string) => {
     set({ query });
+  },
+
+  /**
+   * Pre-warm the cache by fetching data from server in background
+   * Call this on app initialization for authenticated users
+   */
+  warmCache: async (userId: string) => {
+    const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+    if (!isOnline) return;
+
+    set({ isBackgroundSyncing: true });
+
+    try {
+      // Check which caches are stale and fetch in parallel
+      const [notesStale, journalStale, tasksStale] = await Promise.all([
+        offlineDB.isCacheStale("notes", userId),
+        offlineDB.isCacheStale("journal", userId),
+        offlineDB.isCacheStale("tasks", userId),
+      ]);
+
+      const syncPromises: Promise<unknown>[] = [];
+
+      if (notesStale) {
+        syncPromises.push(backgroundSyncNotes(userId));
+      }
+      if (journalStale) {
+        syncPromises.push(backgroundSyncJournal(userId));
+      }
+      if (tasksStale) {
+        syncPromises.push(backgroundSyncTasks(userId));
+      }
+
+      if (syncPromises.length > 0) {
+        await Promise.allSettled(syncPromises);
+        if (process.env.NODE_ENV === "development") {
+          console.log("[UnifiedSearch] Cache warmed successfully");
+        }
+      }
+    } catch (error) {
+      console.error("[UnifiedSearch] Cache warming failed:", error);
+    } finally {
+      set({ isBackgroundSyncing: false });
+    }
   },
 
   search: async (queryOverride?: string) => {
@@ -68,7 +210,7 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
     const query = queryOverride ?? state.query;
     const filters = state.activeFilters;
 
-    set({ isSearching: true });
+    set({ isSearching: true, lastSearchTime: Date.now() });
 
     try {
       // Get user ID from storage
@@ -93,7 +235,7 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       const isOnline = typeof navigator !== "undefined" && navigator.onLine;
 
       if (process.env.NODE_ENV === "development") {
-        console.log("[UnifiedSearch] Starting search:", {
+        console.log("[UnifiedSearch] Starting cache-first search:", {
           query,
           userId: userId.substring(0, 8) + "...",
           isAuthenticated,
@@ -114,47 +256,32 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         "journal",
       ];
 
-      // 1. Search NOTES - DATABASE FIRST for authenticated users
+      // Track which types need background sync
+      const staleTypes: Array<"notes" | "journal" | "tasks"> = [];
+
+      // 1. Search NOTES - CACHE FIRST, then background sync if stale
       if (typesToSearch.includes("note")) {
         try {
-          let notes: Array<{
-            id: string;
-            title: string;
-            content: string;
-            tags: string[];
-            createdAt: Date | string;
-            updatedAt: Date | string;
-          }> = [];
+          // Always read from cache first for instant results
+          const offlineNotes = await offlineDB.getNotes(userId);
+          let notes = offlineNotes.map((n) => ({
+            id: n.id,
+            title: n.title,
+            content: n.content,
+            tags: n.tags || [],
+            createdAt: n.createdAt,
+            updatedAt: n.updatedAt,
+          }));
 
+          if (process.env.NODE_ENV === "development") {
+            console.log(`[UnifiedSearch] Using ${notes.length} cached notes`);
+          }
+
+          // Check if we need background sync (for authenticated users online)
           if (isAuthenticated && isOnline) {
-            const notesResponse = await fetch("/api/notes");
-            if (notesResponse.ok) {
-              notes = await notesResponse.json();
-              if (process.env.NODE_ENV === "development") {
-                console.log(
-                  `[UnifiedSearch] Fetched ${notes.length} notes from API`,
-                );
-              }
-            } else {
-              console.warn(
-                "[UnifiedSearch] Notes API returned:",
-                notesResponse.status,
-              );
-            }
-          } else {
-            const offlineNotes = await offlineDB.getNotes(userId);
-            notes = offlineNotes.map((n) => ({
-              id: n.id,
-              title: n.title,
-              content: n.content,
-              tags: n.tags || [],
-              createdAt: n.createdAt,
-              updatedAt: n.updatedAt,
-            }));
-            if (process.env.NODE_ENV === "development") {
-              console.log(
-                `[UnifiedSearch] Using ${notes.length} offline notes`,
-              );
+            const isStale = await offlineDB.isCacheStale("notes", userId);
+            if (isStale || notes.length === 0) {
+              staleTypes.push("notes");
             }
           }
 
@@ -190,12 +317,12 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         }
       }
 
-      // 2. Search WHITEBOARDS - Use whiteboard store (which syncs with cloud)
+      // 2. Search WHITEBOARDS - Use whiteboard store (already handles caching)
       if (typesToSearch.includes("whiteboard")) {
         try {
           let whiteboards = useWhiteboardStore.getState().whiteboards;
 
-          // Trigger fetch if store is empty and user is authenticated
+          // Trigger fetch only if store is empty
           if (whiteboards.length === 0 && isAuthenticated && isOnline) {
             await useWhiteboardStore.getState().fetchWhiteboards(true);
             whiteboards = useWhiteboardStore.getState().whiteboards;
@@ -248,73 +375,38 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         }
       }
 
-      // 3. Search JOURNAL entries - API FIRST for authenticated users, Dexie for offline
+      // 3. Search JOURNAL entries - CACHE FIRST
       if (typesToSearch.includes("journal")) {
         try {
-          let journalEntries: Array<{
-            id: string;
-            date: string;
-            content: string;
-            mood: number;
-            tags: string[];
-            createdAt: string;
-            updatedAt: string;
-          }> = [];
+          // Read from cache first
+          const offlineJournals = await offlineDB.getJournalEntries(userId);
+          let journalEntries = offlineJournals.map((j) => ({
+            id: j.id,
+            date: j.date,
+            content: j.content,
+            mood: j.mood,
+            tags: j.tags || [],
+            createdAt:
+              j.createdAt instanceof Date
+                ? j.createdAt.toISOString()
+                : j.createdAt,
+            updatedAt:
+              j.updatedAt instanceof Date
+                ? j.updatedAt.toISOString()
+                : j.updatedAt,
+          }));
 
+          if (process.env.NODE_ENV === "development") {
+            console.log(
+              `[UnifiedSearch] Using ${journalEntries.length} cached journal entries`,
+            );
+          }
+
+          // Check if we need background sync
           if (isAuthenticated && isOnline) {
-            const journalResponse = await fetch("/api/journal");
-            if (journalResponse.ok) {
-              journalEntries = await journalResponse.json();
-              if (process.env.NODE_ENV === "development") {
-                console.log(
-                  `[UnifiedSearch] Fetched ${journalEntries.length} journal entries from API`,
-                );
-              }
-            } else {
-              console.warn(
-                "[UnifiedSearch] Journal API returned:",
-                journalResponse.status,
-              );
-              // Fall back to Dexie on API failure
-              const offlineJournals = await offlineDB.getJournalEntries(userId);
-              journalEntries = offlineJournals.map((j) => ({
-                id: j.id,
-                date: j.date,
-                content: j.content,
-                mood: j.mood,
-                tags: j.tags || [],
-                createdAt:
-                  j.createdAt instanceof Date
-                    ? j.createdAt.toISOString()
-                    : j.createdAt,
-                updatedAt:
-                  j.updatedAt instanceof Date
-                    ? j.updatedAt.toISOString()
-                    : j.updatedAt,
-              }));
-            }
-          } else {
-            // Offline: use Dexie
-            const offlineJournals = await offlineDB.getJournalEntries(userId);
-            journalEntries = offlineJournals.map((j) => ({
-              id: j.id,
-              date: j.date,
-              content: j.content,
-              mood: j.mood,
-              tags: j.tags || [],
-              createdAt:
-                j.createdAt instanceof Date
-                  ? j.createdAt.toISOString()
-                  : j.createdAt,
-              updatedAt:
-                j.updatedAt instanceof Date
-                  ? j.updatedAt.toISOString()
-                  : j.updatedAt,
-            }));
-            if (process.env.NODE_ENV === "development") {
-              console.log(
-                `[UnifiedSearch] Using ${journalEntries.length} journal entries from Dexie`,
-              );
+            const isStale = await offlineDB.isCacheStale("journal", userId);
+            if (isStale || journalEntries.length === 0) {
+              staleTypes.push("journal");
             }
           }
 
@@ -353,126 +445,73 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         }
       }
 
-      // 4. Search TODOS - API for authenticated/online, Dexie for offline
+      // 4. Search TODOS - CACHE FIRST (grouped by date)
       if (typesToSearch.includes("todo")) {
         try {
-          const allTasks: Array<{
-            id: string;
-            content: string;
-            completed: boolean;
-            createdAt: number;
-            completedAt?: number;
-            date: string;
-          }> = [];
-
-          if (isAuthenticated && isOnline) {
-            const today = new Date();
-            const oneYearAgo = new Date(
-              today.getTime() - 365 * 24 * 60 * 60 * 1000,
-            );
-            const startDate = oneYearAgo.toISOString().split("T")[0];
-            const endDate = today.toISOString().split("T")[0];
-
-            const tasksResponse = await fetch(
-              `/api/daily-tasks?startDate=${startDate}&endDate=${endDate}`,
-            );
-
-            if (tasksResponse.ok) {
-              const tasksData = await tasksResponse.json();
-              if (process.env.NODE_ENV === "development") {
-                console.log(
-                  `[UnifiedSearch] Fetched tasks data from API:`,
-                  tasksData?.length ?? tasksData,
-                );
-              }
-
-              if (Array.isArray(tasksData)) {
-                for (const dayData of tasksData) {
-                  if (dayData.tasks && Array.isArray(dayData.tasks)) {
-                    for (const task of dayData.tasks) {
-                      allTasks.push({
-                        id: task.id,
-                        content: task.content,
-                        completed: task.completed,
-                        createdAt: task.createdAt,
-                        completedAt: task.completedAt,
-                        date: dayData.date,
-                      });
-                    }
-                  }
-                }
-              }
-            } else {
-              console.warn(
-                "[UnifiedSearch] Tasks API returned:",
-                tasksResponse.status,
-              );
-              // Fall back to Dexie
-              const offlineTasks = await offlineDB.getAllDailyTasks(userId);
-              for (const dayData of offlineTasks) {
-                for (const task of dayData.tasks) {
-                  allTasks.push({
-                    id: task.id,
-                    content: task.content,
-                    completed: task.completed,
-                    createdAt: task.createdAt,
-                    completedAt: task.completedAt,
-                    date: dayData.date,
-                  });
-                }
-              }
-            }
-          } else {
-            // Offline: use Dexie
-            const offlineTasks = await offlineDB.getAllDailyTasks(userId);
-            for (const dayData of offlineTasks) {
-              for (const task of dayData.tasks) {
-                allTasks.push({
-                  id: task.id,
-                  content: task.content,
-                  completed: task.completed,
-                  createdAt: task.createdAt,
-                  completedAt: task.completedAt,
-                  date: dayData.date,
-                });
-              }
-            }
-            if (process.env.NODE_ENV === "development") {
-              console.log(
-                `[UnifiedSearch] Using ${allTasks.length} tasks from Dexie`,
-              );
-            }
-          }
+          // Read from cache first
+          const offlineTasks = await offlineDB.getAllDailyTasks(userId);
 
           if (process.env.NODE_ENV === "development") {
             console.log(
-              `[UnifiedSearch] Total ${allTasks.length} individual tasks to search`,
+              `[UnifiedSearch] Using ${offlineTasks.length} cached task days`,
             );
           }
 
-          const matchingTodos = allTasks.filter((task) => {
-            if (filters.includeCompleted === false && task.completed) {
-              return false;
+          // Check if we need background sync
+          if (isAuthenticated && isOnline) {
+            const isStale = await offlineDB.isCacheStale("tasks", userId);
+            if (isStale || offlineTasks.length === 0) {
+              staleTypes.push("tasks");
             }
-            if (searchTerms.length === 0) return true;
+          }
 
-            const searchableText = task.content.toLowerCase();
-            return searchTerms.every((term) => searchableText.includes(term));
-          });
+          // Filter and group tasks by date
+          for (const dayData of offlineTasks) {
+            // Filter tasks for this day based on search terms
+            const matchingTasks = dayData.tasks.filter((task) => {
+              if (filters.includeCompleted === false && task.completed) {
+                return false;
+              }
+              if (searchTerms.length === 0) return true;
 
-          for (const task of matchingTodos) {
+              const searchableText = task.content.toLowerCase();
+              return searchTerms.every((term) => searchableText.includes(term));
+            });
+
+            // Skip this day if no tasks match
+            if (matchingTasks.length === 0) continue;
+
+            const completedCount = matchingTasks.filter(
+              (t) => t.completed,
+            ).length;
+            const allContent = matchingTasks.map((t) => t.content).join(" • ");
+
             const todoItem: TodoSearchItem = {
-              id: task.id,
+              id: `todo-${dayData.date}`, // Use date as unique ID for grouped item
               type: "todo",
-              title: task.content,
-              content: task.content,
-              preview: task.content,
+              title: dayData.date,
+              content: allContent,
+              preview: matchingTasks
+                .slice(0, 3)
+                .map((t) => t.content)
+                .join(" • "),
               tags: [],
-              createdAt: new Date(task.createdAt),
-              updatedAt: new Date(task.createdAt),
-              date: task.date,
-              completed: task.completed,
-              completedAt: task.completedAt,
+              createdAt: new Date(dayData.date),
+              updatedAt: new Date(dayData.date),
+              date: dayData.date,
+              tasks: matchingTasks.map((task) => ({
+                id: task.id,
+                content: task.content,
+                completed: task.completed,
+                completedAt: task.completedAt,
+                categoryId: task.categoryId,
+              })),
+              completedCount,
+              totalCount: matchingTasks.length,
+              // Legacy fields (deprecated but kept for compatibility)
+              completed:
+                completedCount === matchingTasks.length &&
+                matchingTasks.length > 0,
             };
             allResults.push(todoItem);
           }
@@ -494,13 +533,43 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
           whiteboards: allResults.filter((r) => r.type === "whiteboard").length,
           journals: allResults.filter((r) => r.type === "journal").length,
           todos: allResults.filter((r) => r.type === "todo").length,
+          staleTypes,
         });
       }
 
+      // Set results immediately (cache-first)
       set({ results: allResults, isSearching: false });
 
       if (query.trim()) {
         get().addRecentSearch(query.trim());
+      }
+
+      // Trigger background sync for stale content types
+      // This will update the cache for next search
+      if (staleTypes.length > 0 && isAuthenticated && isOnline) {
+        set({ isBackgroundSyncing: true });
+
+        // Run background syncs without blocking
+        Promise.allSettled(
+          staleTypes.map((type) => {
+            switch (type) {
+              case "notes":
+                return backgroundSyncNotes(userId);
+              case "journal":
+                return backgroundSyncJournal(userId);
+              case "tasks":
+                return backgroundSyncTasks(userId);
+            }
+          }),
+        ).finally(() => {
+          set({ isBackgroundSyncing: false });
+          if (process.env.NODE_ENV === "development") {
+            console.log(
+              "[UnifiedSearch] Background sync completed for:",
+              staleTypes,
+            );
+          }
+        });
       }
     } catch (error) {
       console.error("[UnifiedSearch] Search error:", error);
@@ -527,5 +596,43 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
 
   clearRecentSearches: () => {
     set({ recentSearches: [] });
+  },
+
+  /**
+   * Refresh cache after mutations in other stores
+   * Call this when notes/journal/tasks are created/updated/deleted
+   */
+  refreshCache: async (
+    userId: string,
+    type?: "notes" | "journal" | "tasks",
+  ) => {
+    const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+    if (!isOnline) return;
+
+    try {
+      // If specific type provided, only refresh that type
+      if (type === "notes") {
+        await backgroundSyncNotes(userId);
+      } else if (type === "journal") {
+        await backgroundSyncJournal(userId);
+      } else if (type === "tasks") {
+        await backgroundSyncTasks(userId);
+      } else {
+        // Refresh all types in parallel
+        await Promise.allSettled([
+          backgroundSyncNotes(userId),
+          backgroundSyncJournal(userId),
+          backgroundSyncTasks(userId),
+        ]);
+      }
+
+      if (process.env.NODE_ENV === "development") {
+        console.log(
+          `[UnifiedSearch] Cache refreshed${type ? ` (${type})` : ""}`,
+        );
+      }
+    } catch (error) {
+      console.error("[UnifiedSearch] Cache refresh failed:", error);
+    }
   },
 }));

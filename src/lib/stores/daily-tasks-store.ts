@@ -1,5 +1,9 @@
 import { create } from "zustand";
 import { offlineDB, OfflineDailyTaskItem } from "@/lib/controllers/offline-db";
+import { useUnifiedSearchStore } from "./unified-search-store";
+
+// Cache staleness threshold - 5 minutes
+const CACHE_STALE_THRESHOLD = 5 * 60 * 1000;
 
 /**
  * Get the current user ID from storage
@@ -33,6 +37,7 @@ interface DailyTasksState {
   lastSyncedAt: number | null;
   syncError: string | null;
   isInitialized: boolean;
+  lastFetchedAt: Map<string, number>; // Track when each date was last fetched
 
   // Actions
   addTask: (content: string, date?: string) => void;
@@ -40,6 +45,7 @@ interface DailyTasksState {
   toggleTask: (id: string) => void;
   deleteTask: (id: string) => void;
   clearCompletedTasks: (date?: string) => void;
+  moveIncompleteTasks: (toDate: string) => Promise<number>;
 
   // Date navigation
   setSelectedDate: (date: string) => void;
@@ -51,8 +57,8 @@ interface DailyTasksState {
   // Sync actions
   initializeFromOffline: () => Promise<void>;
   saveToOfflineStorage: (date: string) => Promise<void>;
-  syncToServer: () => Promise<void>;
-  fetchFromServer: (date?: string) => Promise<void>;
+  syncToServer: (date?: string) => Promise<void>;
+  fetchFromServer: (date: string, forceRefresh?: boolean) => Promise<void>;
   initializeWithSync: () => Promise<void>;
 }
 
@@ -97,6 +103,20 @@ function debouncedSync(syncFn: () => Promise<void>, delay = 1000) {
   }, delay);
 }
 
+/**
+ * Refresh unified search cache after task mutations
+ */
+function refreshUnifiedSearch() {
+  try {
+    const userId = getCurrentUserId();
+    if (userId && userId !== "server-side" && userId !== "anonymous") {
+      useUnifiedSearchStore.getState().refreshCache(userId, "tasks");
+    }
+  } catch (error) {
+    console.error("Failed to refresh unified search cache:", error);
+  }
+}
+
 export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   tasks: [],
   selectedDate: getTodayDateString(),
@@ -106,24 +126,40 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   lastSyncedAt: null,
   syncError: null,
   isInitialized: false,
+  lastFetchedAt: new Map<string, number>(),
 
   /**
    * Initialize store from offline Dexie cache
    * Called on app load to show cached data immediately
+   * Loads all cached dates from offline storage
    */
   initializeFromOffline: async () => {
     if (get().isInitialized) return;
 
     try {
       const userId = getCurrentUserId();
-      const today = getTodayDateString();
-      const offlineData = await offlineDB.getDailyTasksForDate(userId, today);
 
-      if (offlineData) {
-        const tasks = offlineData.tasks.map((t) => toDailyTask(t, today));
+      // Get all daily tasks from offline storage (not just today)
+      const allOfflineData = await offlineDB.getAllDailyTasks(userId);
+
+      if (allOfflineData && allOfflineData.length > 0) {
+        // Convert all offline data to tasks
+        const allTasks: DailyTask[] = [];
+        const fetchedDates = new Map<string, number>();
+
+        allOfflineData.forEach((offlineItem) => {
+          const tasksForDate = offlineItem.tasks.map((t) =>
+            toDailyTask(t, offlineItem.date),
+          );
+          allTasks.push(...tasksForDate);
+          // Mark these dates as fetched from cache (but they're old)
+          fetchedDates.set(offlineItem.date, 0); // Set to 0 so they're considered stale
+        });
+
         set({
-          tasks: tasks,
+          tasks: allTasks,
           isInitialized: true,
+          lastFetchedAt: fetchedDates,
         });
       } else {
         set({ isInitialized: true });
@@ -181,6 +217,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     // Trigger background sync
     debouncedSync(() => get().syncToServer());
+
+    // Refresh unified search cache
+    refreshUnifiedSearch();
   },
 
   updateTask: (id: string, content: string) => {
@@ -192,6 +231,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     // Trigger background sync
     debouncedSync(() => get().syncToServer());
+
+    // Refresh unified search cache
+    refreshUnifiedSearch();
   },
 
   toggleTask: (id: string) => {
@@ -209,6 +251,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     // Trigger background sync
     debouncedSync(() => get().syncToServer());
+
+    // Refresh unified search cache
+    refreshUnifiedSearch();
   },
 
   deleteTask: (id: string) => {
@@ -218,6 +263,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     // Trigger background sync
     debouncedSync(() => get().syncToServer());
+
+    // Refresh unified search cache
+    refreshUnifiedSearch();
   },
 
   clearCompletedTasks: (date?: string) => {
@@ -230,13 +278,64 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     // Trigger background sync
     debouncedSync(() => get().syncToServer());
+
+    // Refresh unified search cache
+    refreshUnifiedSearch();
+  },
+
+  /**
+   * Move all incomplete tasks from previous dates to the target date
+   * Returns the number of tasks moved
+   */
+  moveIncompleteTasks: async (toDate: string): Promise<number> => {
+    const state = get();
+
+    // Find all incomplete tasks from dates before toDate
+    const incompleteTasks = state.tasks.filter(
+      (task) => !task.completed && task.date < toDate,
+    );
+
+    if (incompleteTasks.length === 0) return 0;
+
+    // Create new tasks with the target date (keep original content, reset IDs)
+    const movedTasks: DailyTask[] = incompleteTasks.map((task) => ({
+      ...task,
+      id: generateId(),
+      date: toDate,
+      createdAt: Date.now(),
+    }));
+
+    // Remove the original incomplete tasks from old dates and add the moved ones
+    set((state) => ({
+      tasks: [
+        // Keep only: completed tasks OR tasks from today/future (excluding old incomplete tasks we're moving)
+        ...state.tasks.filter(
+          (task) => !(task.date < toDate && !task.completed),
+        ),
+        ...movedTasks,
+      ],
+    }));
+
+    // Save to offline storage and sync
+    await get().saveToOfflineStorage(toDate);
+    debouncedSync(() => get().syncToServer(toDate));
+
+    // Refresh unified search cache
+    refreshUnifiedSearch();
+
+    return movedTasks.length;
   },
 
   // Date navigation actions
   setSelectedDate: (date: string) => {
     set({ selectedDate: date });
-    // Fetch tasks for the new date
-    get().fetchFromServer(date);
+    // Check if cache is stale before fetching
+    const lastFetch = get().lastFetchedAt.get(date);
+    const isStale =
+      !lastFetch || Date.now() - lastFetch > CACHE_STALE_THRESHOLD;
+    if (isStale) {
+      get().fetchFromServer(date);
+    }
   },
 
   getTasksForDate: (date: string) => {
@@ -247,7 +346,13 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   goToToday: () => {
     const today = getTodayDateString();
     set({ selectedDate: today });
-    get().fetchFromServer(today);
+    // Check if cache is stale before fetching
+    const lastFetch = get().lastFetchedAt.get(today);
+    const isStale =
+      !lastFetch || Date.now() - lastFetch > CACHE_STALE_THRESHOLD;
+    if (isStale) {
+      get().fetchFromServer(today);
+    }
   },
 
   goToPreviousDay: () => {
@@ -255,7 +360,13 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     currentDate.setDate(currentDate.getDate() - 1);
     const prevDate = currentDate.toISOString().split("T")[0];
     set({ selectedDate: prevDate });
-    get().fetchFromServer(prevDate);
+    // Check if cache is stale before fetching
+    const lastFetch = get().lastFetchedAt.get(prevDate);
+    const isStale =
+      !lastFetch || Date.now() - lastFetch > CACHE_STALE_THRESHOLD;
+    if (isStale) {
+      get().fetchFromServer(prevDate);
+    }
   },
 
   goToNextDay: () => {
@@ -263,14 +374,21 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     currentDate.setDate(currentDate.getDate() + 1);
     const nextDate = currentDate.toISOString().split("T")[0];
     set({ selectedDate: nextDate });
-    get().fetchFromServer(nextDate);
+    // Check if cache is stale before fetching
+    const lastFetch = get().lastFetchedAt.get(nextDate);
+    const isStale =
+      !lastFetch || Date.now() - lastFetch > CACHE_STALE_THRESHOLD;
+    if (isStale) {
+      get().fetchFromServer(nextDate);
+    }
   },
 
   /**
    * Sync current state to server
    */
-  syncToServer: async () => {
+  syncToServer: async (date?: string) => {
     const state = get();
+    const targetDate = date || state.selectedDate;
 
     // Don't sync if already syncing
     if (state.isSyncing) return;
@@ -287,8 +405,8 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          tasks: state.tasks.filter((t) => t.date === state.selectedDate),
-          date: state.selectedDate,
+          tasks: state.tasks.filter((t) => t.date === targetDate),
+          date: targetDate,
         }),
       });
 
@@ -319,7 +437,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   /**
    * Fetch daily tasks from server for a specific date
    */
-  fetchFromServer: async (date?: string) => {
+  fetchFromServer: async (date: string, forceRefresh = false) => {
     const state = get();
 
     // Don't fetch if already syncing
@@ -329,10 +447,8 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     set({ isSyncing: true, syncError: null });
 
-    const targetDate = date || state.selectedDate;
-
     try {
-      const response = await fetch(`/api/daily-tasks?date=${targetDate}`);
+      const response = await fetch(`/api/daily-tasks?date=${date}`);
 
       if (response.status === 401) {
         // User not authenticated, skip fetch silently
@@ -350,17 +466,13 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       const serverTasks: DailyTask[] = (data.tasks || []).map(
         (t: Omit<DailyTask, "date">) => ({
           ...t,
-          date: targetDate,
+          date: date,
         }),
       );
 
       // Keep local tasks for OTHER dates, merge with server for THIS date
-      const localTasksOtherDates = state.tasks.filter(
-        (t) => t.date !== targetDate,
-      );
-      const localTasksThisDate = state.tasks.filter(
-        (t) => t.date === targetDate,
-      );
+      const localTasksOtherDates = state.tasks.filter((t) => t.date !== date);
+      const localTasksThisDate = state.tasks.filter((t) => t.date === date);
 
       // Create maps for merging tasks of the same date
       const serverTaskMap = new Map(serverTasks.map((t) => [t.id, t]));
@@ -397,19 +509,27 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       // Sort by createdAt
       allMergedTasks.sort((a, b) => a.createdAt - b.createdAt);
 
+      // Update lastFetchedAt for this date
+      const newLastFetchedAt = new Map(state.lastFetchedAt);
+      newLastFetchedAt.set(date, Date.now());
+
       set({
         tasks: allMergedTasks,
         isSyncing: false,
         lastSyncedAt: Date.now(),
         syncError: null,
+        lastFetchedAt: newLastFetchedAt,
       });
+
+      // Save to offline storage
+      await get().saveToOfflineStorage(date);
 
       // If we merged local changes, push them to server
       if (
         localTasksThisDate.length > 0 &&
         mergedTasksThisDate.length !== serverTasks.length
       ) {
-        debouncedSync(() => get().syncToServer(), 500);
+        debouncedSync(() => get().syncToServer(date), 500);
       }
     } catch (error) {
       console.error("Error fetching daily tasks:", error);
@@ -425,10 +545,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
    * Call this when the component mounts or when user logs in
    */
   initializeWithSync: async () => {
-    // First, load from offline storage (Dexie)
+    // First, load from offline storage (Dexie) - loads all cached dates
     await get().initializeFromOffline();
 
-    // Then fetch from server to merge any remote changes
-    await get().fetchFromServer();
+    // Then fetch current date from server to get latest data
+    const today = getTodayDateString();
+    await get().fetchFromServer(today);
   },
 }));

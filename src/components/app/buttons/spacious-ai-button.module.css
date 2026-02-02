@@ -29,7 +29,7 @@
 :global(.dark) .wrapper::before {
   background: radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.25) 0%,
+    rgba(255, 255, 255, 0.15) 0%,
     rgba(255, 255, 255, 0) 60%
   );
 }
@@ -70,7 +70,8 @@
 
 /* Light mode shadows */
 .button {
-  box-shadow: inset 0px 0px 5px rgba(0, 0, 0, 0.15),
+  box-shadow:
+    inset 0px 0px 5px rgba(0, 0, 0, 0.15),
     inset 0px 35px 30px rgba(255, 255, 255, 0.8),
     0px 5px 10px rgba(0, 0, 0, 0.2);
   text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.1);
@@ -78,9 +79,13 @@
 
 /* Dark mode shadows */
 :global(.dark) .button {
-  box-shadow: inset 0px 0px 5px rgba(255, 255, 255, 0.66),
-    inset 0px 35px 30px #000, 0px 5px 10px rgba(0, 0, 0, 0.8);
-  text-shadow: 1px 1px 1px #000;
+  border: 2px solid hsl(0 0% 30%);
+  box-shadow:
+    inset 0px 1px 0px rgba(255, 255, 255, 0.15),
+    inset 0px 0px 8px rgba(255, 255, 255, 0.1),
+    inset 0px 35px 30px rgba(0, 0, 0, 0.8),
+    0px 5px 10px rgba(255, 255, 255, 0.1);
+  text-shadow: 1px 1px 1px rgba(255, 255, 255, 0.1);
 }
 
 /* Responsive font sizing */
@@ -100,14 +105,16 @@
 
 /* Light mode active state */
 .wrapper:active .button {
-  box-shadow: inset 0px 0px 5px rgba(0, 0, 0, 0.15),
+  box-shadow:
+    inset 0px 0px 5px rgba(0, 0, 0, 0.15),
     inset 0px 35px 30px rgba(255, 255, 255, 0.8);
   margin-top: 3px;
 }
 
 /* Dark mode active state */
 :global(.dark) .wrapper:active .button {
-  box-shadow: inset 0px 0px 5px rgba(255, 255, 255, 0.66),
-    inset 0px 35px 30px #000;
+  box-shadow:
+    inset 0px 0px 5px rgba(255, 255, 255, 0.15),
+    inset 0px 35px 30px rgba(0, 0, 0, 0.8);
   margin-top: 3px;
 }
