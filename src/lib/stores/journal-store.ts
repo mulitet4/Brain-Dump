@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { offlineDB, OfflineJournalEntry } from "@/lib/controllers/offline-db";
 import { useUnifiedSearchStore } from "./unified-search-store";
+import { executeMutation } from "@/lib/controllers/mutation-handler";
 
 /**
  * Get the current user ID from storage
@@ -171,152 +172,166 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
   ) => {
     const existingEntry = get().entries.find((e) => e.date === date);
     const now = new Date().toISOString();
+    const userId = getCurrentUserId();
 
-    let newEntry: JournalEntry;
+    const newEntry: JournalEntry = existingEntry
+      ? { ...existingEntry, content, mood, tags, updatedAt: now }
+      : {
+          id: `journal-${date}`,
+          date,
+          content,
+          mood,
+          tags,
+          createdAt: now,
+          updatedAt: now,
+        };
 
-    // Optimistic update in Zustand state
-    if (existingEntry) {
-      newEntry = { ...existingEntry, content, mood, tags, updatedAt: now };
-      set((state) => ({
-        entries: state.entries.map((e) => (e.date === date ? newEntry : e)),
-      }));
-    } else {
-      newEntry = {
-        id: `temp-${Date.now()}`,
-        date,
-        content,
-        mood,
-        tags,
-        createdAt: now,
-        updatedAt: now,
-      };
-      set((state) => ({
-        entries: [newEntry, ...state.entries].sort((a, b) =>
-          b.date.localeCompare(a.date),
-        ),
-      }));
-    }
+    await executeMutation({
+      entityType: "journal",
+      entityId: date,
+      action: existingEntry ? "update" : "create",
+      data: { date, content, mood, tags },
 
-    // Save to offline Dexie storage immediately
-    try {
-      await offlineDB.saveJournalEntry({
-        id: newEntry.id,
-        date: newEntry.date,
-        content: newEntry.content,
-        mood: newEntry.mood,
-        tags: newEntry.tags,
-        userId: getCurrentUserId(),
-      });
-    } catch (error) {
-      console.error("Failed to save to offline storage:", error);
-    }
+      optimisticUpdate: () => {
+        if (existingEntry) {
+          set((state) => ({
+            entries: state.entries.map((e) => (e.date === date ? newEntry : e)),
+          }));
+        } else {
+          set((state) => ({
+            entries: [newEntry, ...state.entries].sort((a, b) =>
+              b.date.localeCompare(a.date),
+            ),
+          }));
+        }
+      },
 
-    // Sync to server
-    try {
-      set({ isSyncing: true, syncError: null });
+      revertUpdate: () => {
+        if (existingEntry) {
+          set((state) => ({
+            entries: state.entries.map((e) =>
+              e.date === date ? existingEntry : e,
+            ),
+          }));
+        } else {
+          set((state) => ({
+            entries: state.entries.filter((e) => e.date !== date),
+          }));
+        }
+      },
 
-      const response = await fetch("/api/journal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, content, mood, tags }),
-      });
+      serverSync: async () => {
+        const response = await fetch("/api/journal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ date, content, mood, tags }),
+        });
 
-      if (!response.ok) {
-        throw new Error("Failed to save entry");
-      }
+        if (!response.ok) {
+          throw new Error("Failed to save entry");
+        }
 
-      const savedEntry = await response.json();
+        const savedEntry = await response.json();
 
-      // Update Zustand state with server response
-      set((state) => ({
-        entries: state.entries.map((e) =>
-          e.date === date
-            ? {
-                ...savedEntry,
-                createdAt: savedEntry.createdAt,
-                updatedAt: savedEntry.updatedAt,
-              }
-            : e,
-        ),
-        isSyncing: false,
-        lastSyncedAt: Date.now(),
-      }));
+        // Update state with server-confirmed data
+        set((state) => ({
+          entries: state.entries.map((e) =>
+            e.date === date
+              ? {
+                  ...savedEntry,
+                  createdAt: savedEntry.createdAt,
+                  updatedAt: savedEntry.updatedAt,
+                }
+              : e,
+          ),
+        }));
 
-      // Update offline storage with server-confirmed data
-      await offlineDB.saveJournalEntry({
-        id: savedEntry.id,
-        date: savedEntry.date,
-        content: savedEntry.content,
-        mood: savedEntry.mood,
-        tags: savedEntry.tags || [],
-        userId: savedEntry.userId || getCurrentUserId(),
-      });
+        // Update offline storage with server-confirmed data
+        await offlineDB.saveJournalEntry({
+          id: savedEntry.id,
+          date: savedEntry.date,
+          content: savedEntry.content,
+          mood: savedEntry.mood,
+          tags: savedEntry.tags || [],
+          userId: savedEntry.userId || userId,
+        });
 
-      // Refresh unified search cache
-      refreshUnifiedSearch();
-    } catch (error) {
-      console.error("Failed to sync journal entry:", error);
-      set({ isSyncing: false, syncError: "Failed to save" });
-      // Entry remains in offline storage with 'pending' status for later sync
-    }
+        return savedEntry;
+      },
+
+      cacheKeys: [date],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        set({ lastSyncedAt: Date.now() });
+      },
+
+      showSuccessToast: false, // Don't spam while typing
+      errorMessage: "Failed to save journal entry",
+    });
   },
 
   deleteEntry: async (date: string) => {
     const existingEntry = get().entries.find((e) => e.date === date);
     if (!existingEntry) return;
 
-    // Optimistic delete from Zustand state
-    set((state) => ({
-      entries: state.entries.filter((e) => e.date !== date),
-    }));
+    const userId = getCurrentUserId();
 
-    // Soft delete in offline storage
-    try {
-      await offlineDB.deleteJournalEntry(
-        getCurrentUserId(),
-        existingEntry.date,
-      );
-    } catch (error) {
-      console.error("Failed to delete from offline storage:", error);
-    }
+    await executeMutation({
+      entityType: "journal",
+      entityId: date,
+      action: "delete",
+      data: { date },
 
-    // Sync to server
-    try {
-      set({ isSyncing: true, syncError: null });
+      optimisticUpdate: () => {
+        set((state) => ({
+          entries: state.entries.filter((e) => e.date !== date),
+        }));
+      },
 
-      const response = await fetch(`/api/journal?date=${date}`, {
-        method: "DELETE",
-      });
+      revertUpdate: () => {
+        set((state) => ({
+          entries: [...state.entries, existingEntry].sort((a, b) =>
+            b.date.localeCompare(a.date),
+          ),
+        }));
 
-      if (!response.ok) {
-        throw new Error("Failed to delete entry");
-      }
+        // Restore in offline storage
+        offlineDB.saveJournalEntry({
+          id: existingEntry.id,
+          date: existingEntry.date,
+          content: existingEntry.content,
+          mood: existingEntry.mood,
+          tags: existingEntry.tags,
+          userId,
+        });
+      },
 
-      set({ isSyncing: false, lastSyncedAt: Date.now() });
+      serverSync: async () => {
+        const response = await fetch(`/api/journal?date=${date}`, {
+          method: "DELETE",
+        });
 
-      // Refresh unified search cache
-      refreshUnifiedSearch();
-    } catch (error) {
-      console.error("Failed to delete journal entry:", error);
-      // Restore entry on failure
-      set((state) => ({
-        entries: [...state.entries, existingEntry].sort((a, b) =>
-          b.date.localeCompare(a.date),
-        ),
-        isSyncing: false,
-        syncError: "Failed to delete",
-      }));
+        if (!response.ok) {
+          throw new Error("Failed to delete entry");
+        }
 
-      // Restore in offline storage
-      await offlineDB.saveJournalEntry({
-        id: existingEntry.id,
-        date: existingEntry.date,
-        content: existingEntry.content,
-        mood: existingEntry.mood,
-        tags: existingEntry.tags,
-        userId: getCurrentUserId(),
-      });
-    }
+        // Delete from offline storage
+        await offlineDB.deleteJournalEntry(userId, date);
+
+        return response.json();
+      },
+
+      cacheKeys: [date],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        set({ lastSyncedAt: Date.now() });
+      },
+
+      successMessage: "Journal entry deleted",
+      errorMessage: "Failed to delete entry",
+    });
   },
 
   fetchEntries: async () => {
@@ -354,6 +369,8 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
           mood: entry.mood,
           tags: entry.tags || [],
           userId: (entry as any).userId || getCurrentUserId(),
+          createdAt: entry.createdAt, // Preserve createdAt
+          updatedAt: entry.updatedAt, // Preserve updatedAt
         });
       }
     } catch (error) {

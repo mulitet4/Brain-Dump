@@ -484,17 +484,20 @@ export class OfflineDatabase extends Dexie {
     content: string,
     userId?: string,
     tags: string[] = [],
+    id?: string,
+    createdAt?: Date | string,
+    updatedAt?: Date | string,
   ) {
     if (!userId) throw new Error("User ID is required");
 
     const note: OfflineNote = {
-      id: uuidv4(),
+      id: id || uuidv4(),
       title,
       content,
       tags,
       userId,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: createdAt ? new Date(createdAt) : new Date(),
+      updatedAt: updatedAt ? new Date(updatedAt) : new Date(),
       syncStatus: "pending",
     };
 
@@ -584,14 +587,17 @@ export class OfflineDatabase extends Dexie {
     items: OfflineWhiteboardItem[],
     userId: string,
     options?: {
+      id?: string;
       tags?: string[];
       gridEnabled?: boolean;
       canvasOffsetX?: number;
       canvasOffsetY?: number;
+      createdAt?: Date | string;
+      updatedAt?: Date | string;
     },
   ) {
     const whiteboard: OfflineWhiteboard = {
-      id: uuidv4(),
+      id: options?.id || uuidv4(),
       title,
       userId,
       tags: options?.tags || [],
@@ -606,8 +612,8 @@ export class OfflineDatabase extends Dexie {
         createdAt: item.createdAt || new Date(),
         updatedAt: item.updatedAt || new Date(),
       })),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: options?.createdAt ? new Date(options.createdAt) : new Date(),
+      updatedAt: options?.updatedAt ? new Date(options.updatedAt) : new Date(),
       syncStatus: "pending",
     };
 
@@ -738,7 +744,7 @@ export class OfflineDatabase extends Dexie {
     entry: Omit<
       OfflineJournalEntry,
       "id" | "createdAt" | "updatedAt" | "syncStatus"
-    > & { id?: string },
+    > & { id?: string; createdAt?: Date | string; updatedAt?: Date | string },
   ): Promise<OfflineJournalEntry> {
     const existing = await this.getJournalEntryByDate(entry.userId, entry.date);
 
@@ -748,7 +754,7 @@ export class OfflineDatabase extends Dexie {
         content: entry.content,
         mood: entry.mood,
         tags: entry.tags,
-        updatedAt: new Date(),
+        updatedAt: entry.updatedAt ? new Date(entry.updatedAt) : new Date(),
         syncStatus: "pending",
       });
       return (await this.journal.get(existing.id))!;
@@ -762,8 +768,8 @@ export class OfflineDatabase extends Dexie {
         mood: entry.mood,
         tags: entry.tags || [],
         userId: entry.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: entry.createdAt ? new Date(entry.createdAt) : new Date(),
+        updatedAt: entry.updatedAt ? new Date(entry.updatedAt) : new Date(),
         syncStatus: "pending",
       };
       await this.journal.add(newEntry);
@@ -844,7 +850,7 @@ export class OfflineDatabase extends Dexie {
     data: Omit<
       OfflineDailyTasks,
       "id" | "createdAt" | "updatedAt" | "syncStatus"
-    > & { id?: string },
+    > & { id?: string; createdAt?: Date | string; updatedAt?: Date | string },
   ): Promise<OfflineDailyTasks> {
     const existing = await this.getDailyTasksForDate(data.userId, data.date);
 
@@ -853,7 +859,7 @@ export class OfflineDatabase extends Dexie {
       await this.dailyTasks.update(existing.id, {
         tasks: data.tasks,
         categories: data.categories,
-        updatedAt: new Date(),
+        updatedAt: data.updatedAt ? new Date(data.updatedAt) : new Date(),
         syncStatus: "pending",
       });
       return (await this.dailyTasks.get(existing.id))!;
@@ -870,8 +876,8 @@ export class OfflineDatabase extends Dexie {
           { id: "health", name: "Health", color: "bg-green-400" },
         ],
         userId: data.userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
+        updatedAt: data.updatedAt ? new Date(data.updatedAt) : new Date(),
         syncStatus: "pending",
       };
       await this.dailyTasks.add(newData);
@@ -1166,6 +1172,69 @@ export class OfflineDatabase extends Dexie {
     });
 
     return results;
+  }
+
+  // ============================================
+  // SYNC QUEUE HELPER METHODS
+  // ============================================
+
+  /**
+   * Add daily tasks to sync queue
+   * Helper method for daily-tasks-store.ts mutations
+   */
+  async addDailyTasksToSyncQueue(
+    action: "create" | "update" | "delete",
+    date: string,
+    data?: unknown,
+  ): Promise<void> {
+    await this.addToSyncQueue(action, "dailyTasks", date, data);
+  }
+
+  /**
+   * Add journal entry to sync queue
+   * Helper method for journal-store.ts mutations
+   */
+  async addJournalToSyncQueue(
+    action: "create" | "update" | "delete",
+    date: string,
+    data?: unknown,
+  ): Promise<void> {
+    await this.addToSyncQueue(action, "journal", date, data);
+  }
+
+  /**
+   * Get pending sync queue count for monitoring
+   * @returns Number of items in sync queue
+   */
+  async getSyncQueueCount(): Promise<number> {
+    return await this.syncQueue.count();
+  }
+
+  /**
+   * Get sync queue items by entity type
+   * Useful for debugging and monitoring
+   */
+  async getSyncQueueByType(
+    entityType: "note" | "journal" | "dailyTasks" | "whiteboard",
+  ): Promise<SyncQueue[]> {
+    return await this.syncQueue
+      .where("entityType")
+      .equals(entityType)
+      .toArray();
+  }
+
+  /**
+   * Clear sync queue for a specific entity
+   * Use with caution - only for resolving conflicts
+   */
+  async clearSyncQueueForEntity(
+    entityType: string,
+    entityId: string,
+  ): Promise<void> {
+    await this.syncQueue
+      .where("[entityType+entityId]")
+      .equals([entityType, entityId])
+      .delete();
   }
 }
 

@@ -174,7 +174,7 @@ export async function PATCH(req: NextRequest) {
 /**
  * DELETE /api/daily-tasks
  * Delete a task
- * Query params: taskId, date (optional)
+ * Request body: { taskId: string, date?: string }
  */
 export async function DELETE(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -184,9 +184,8 @@ export async function DELETE(req: NextRequest) {
   }
 
   try {
-    const { searchParams } = new URL(req.url);
-    const taskId = searchParams.get("taskId");
-    const date = searchParams.get("date");
+    const body = await req.json();
+    const { taskId, date } = body;
 
     if (!taskId) {
       return NextResponse.json(

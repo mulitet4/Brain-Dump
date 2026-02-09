@@ -26,10 +26,10 @@ export function SpaciousAiButton({
   const content = children
     ? children
     : text
-    ? text
-    : icon
-    ? icon
-    : "What's on your mind?";
+      ? text
+      : icon
+        ? icon
+        : "What's on your mind?";
 
   return (
     <div className={styles.wrapper}>

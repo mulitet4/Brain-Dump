@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { offlineDB, OfflineDailyTaskItem } from "@/lib/controllers/offline-db";
 import { useUnifiedSearchStore } from "./unified-search-store";
+import { executeMutation } from "@/lib/controllers/mutation-handler";
 
 // Cache staleness threshold - 5 minutes
 const CACHE_STALE_THRESHOLD = 5 * 60 * 1000;
@@ -40,11 +41,11 @@ interface DailyTasksState {
   lastFetchedAt: Map<string, number>; // Track when each date was last fetched
 
   // Actions
-  addTask: (content: string, date?: string) => void;
-  updateTask: (id: string, content: string) => void;
-  toggleTask: (id: string) => void;
-  deleteTask: (id: string) => void;
-  clearCompletedTasks: (date?: string) => void;
+  addTask: (content: string, date?: string) => Promise<void>;
+  updateTask: (id: string, content: string) => Promise<void>;
+  toggleTask: (id: string) => Promise<void>;
+  deleteTask: (id: string) => Promise<void>;
+  clearCompletedTasks: (date?: string) => Promise<void>;
   moveIncompleteTasks: (toDate: string) => Promise<number>;
 
   // Date navigation
@@ -56,7 +57,10 @@ interface DailyTasksState {
 
   // Sync actions
   initializeFromOffline: () => Promise<void>;
-  saveToOfflineStorage: (date: string) => Promise<void>;
+  saveToOfflineStorage: (
+    date: string,
+    metadata?: { createdAt?: Date | string; updatedAt?: Date | string },
+  ) => Promise<void>;
   syncToServer: (date?: string) => Promise<void>;
   fetchFromServer: (date: string, forceRefresh?: boolean) => Promise<void>;
   initializeWithSync: () => Promise<void>;
@@ -88,19 +92,6 @@ function toDailyTask(offline: OfflineDailyTaskItem, date: string): DailyTask {
     completedAt: offline.completedAt,
     date: date,
   };
-}
-
-/**
- * Debounce helper for sync operations
- */
-let syncTimeout: NodeJS.Timeout | null = null;
-function debouncedSync(syncFn: () => Promise<void>, delay = 1000) {
-  if (syncTimeout) {
-    clearTimeout(syncTimeout);
-  }
-  syncTimeout = setTimeout(() => {
-    syncFn();
-  }, delay);
 }
 
 /**
@@ -173,7 +164,10 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   /**
    * Save current tasks for a date to offline Dexie storage
    */
-  saveToOfflineStorage: async (date: string) => {
+  saveToOfflineStorage: async (
+    date: string,
+    metadata?: { createdAt?: Date | string; updatedAt?: Date | string },
+  ) => {
     try {
       const state = get();
       const userId = getCurrentUserId();
@@ -190,13 +184,15 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         })),
         categories: [],
         userId,
+        createdAt: metadata?.createdAt,
+        updatedAt: metadata?.updatedAt,
       });
     } catch (error) {
       console.error("Failed to save to offline storage:", error);
     }
   },
 
-  addTask: (content: string, date?: string) => {
+  addTask: async (content: string, date?: string) => {
     if (!content.trim()) return;
 
     const taskDate = date || get().selectedDate;
@@ -208,79 +204,283 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       date: taskDate,
     };
 
-    set((state) => ({
-      tasks: [...state.tasks, newTask],
-    }));
+    const tasksForDate = [
+      ...get().tasks.filter((t) => t.date === taskDate),
+      newTask,
+    ];
 
-    // Save to offline storage
-    get().saveToOfflineStorage(taskDate);
+    await executeMutation({
+      entityType: "dailyTasks",
+      entityId: taskDate,
+      action: "create",
+      data: { tasks: tasksForDate, date: taskDate },
 
-    // Trigger background sync
-    debouncedSync(() => get().syncToServer());
+      optimisticUpdate: () => {
+        set((state) => ({
+          tasks: [...state.tasks, newTask],
+        }));
+      },
 
-    // Refresh unified search cache
-    refreshUnifiedSearch();
+      revertUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.filter((t) => t.id !== newTask.id),
+        }));
+      },
+
+      serverSync: async () => {
+        const response = await fetch("/api/daily-tasks", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tasks: tasksForDate, date: taskDate }),
+        });
+        if (!response.ok) throw new Error("Failed to add task");
+        return response.json();
+      },
+
+      cacheKeys: [taskDate],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        get().saveToOfflineStorage(taskDate);
+      },
+
+      showSuccessToast: false, // Don't spam on every add
+      errorMessage: "Failed to add task",
+    });
   },
 
-  updateTask: (id: string, content: string) => {
-    set((state) => ({
-      tasks: state.tasks.map((task) =>
-        task.id === id ? { ...task, content: content.trim() } : task,
-      ),
-    }));
+  updateTask: async (id: string, content: string) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return;
 
-    // Trigger background sync
-    debouncedSync(() => get().syncToServer());
+    const previousContent = task.content;
+    const tasksForDate = get()
+      .tasks.filter((t) => t.date === task.date)
+      .map((t) => (t.id === id ? { ...t, content: content.trim() } : t));
 
-    // Refresh unified search cache
-    refreshUnifiedSearch();
+    await executeMutation({
+      entityType: "dailyTasks",
+      entityId: task.date,
+      action: "update",
+      data: { tasks: tasksForDate, date: task.date },
+
+      optimisticUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id ? { ...t, content: content.trim() } : t,
+          ),
+        }));
+      },
+
+      revertUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id ? { ...t, content: previousContent } : t,
+          ),
+        }));
+      },
+
+      serverSync: async () => {
+        const response = await fetch("/api/daily-tasks", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tasks: tasksForDate, date: task.date }),
+        });
+        if (!response.ok) throw new Error("Failed to update task");
+        return response.json();
+      },
+
+      cacheKeys: [task.date],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        get().saveToOfflineStorage(task.date);
+      },
+
+      showSuccessToast: false,
+      errorMessage: "Failed to update task",
+    });
   },
 
-  toggleTask: (id: string) => {
-    set((state) => ({
-      tasks: state.tasks.map((task) =>
-        task.id === id
+  toggleTask: async (id: string) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return;
+
+    const previousCompleted = task.completed;
+    const previousCompletedAt = task.completedAt;
+
+    const tasksForDate = get()
+      .tasks.filter((t) => t.date === task.date)
+      .map((t) =>
+        t.id === id
           ? {
-              ...task,
-              completed: !task.completed,
-              completedAt: !task.completed ? Date.now() : undefined,
+              ...t,
+              completed: !t.completed,
+              completedAt: !t.completed ? Date.now() : undefined,
             }
-          : task,
-      ),
-    }));
+          : t,
+      );
 
-    // Trigger background sync
-    debouncedSync(() => get().syncToServer());
+    await executeMutation({
+      entityType: "dailyTasks",
+      entityId: task.date,
+      action: "update",
+      data: { tasks: tasksForDate, date: task.date },
 
-    // Refresh unified search cache
-    refreshUnifiedSearch();
+      optimisticUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  completed: !t.completed,
+                  completedAt: !t.completed ? Date.now() : undefined,
+                }
+              : t,
+          ),
+        }));
+      },
+
+      revertUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  completed: previousCompleted,
+                  completedAt: previousCompletedAt,
+                }
+              : t,
+          ),
+        }));
+      },
+
+      serverSync: async () => {
+        const response = await fetch("/api/daily-tasks", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tasks: tasksForDate, date: task.date }),
+        });
+        if (!response.ok) throw new Error("Failed to toggle task");
+        return response.json();
+      },
+
+      cacheKeys: [task.date],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        get().saveToOfflineStorage(task.date);
+      },
+
+      showSuccessToast: false,
+      errorMessage: "Failed to toggle task",
+    });
   },
 
-  deleteTask: (id: string) => {
-    set((state) => ({
-      tasks: state.tasks.filter((task) => task.id !== id),
-    }));
+  deleteTask: async (id: string) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!task) return;
 
-    // Trigger background sync
-    debouncedSync(() => get().syncToServer());
+    const tasksForDate = get().tasks.filter(
+      (t) => t.date === task.date && t.id !== id,
+    );
 
-    // Refresh unified search cache
-    refreshUnifiedSearch();
+    await executeMutation({
+      entityType: "dailyTasks",
+      entityId: task.date,
+      action: "delete",
+      data: { taskId: id, date: task.date },
+
+      optimisticUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.filter((t) => t.id !== id),
+        }));
+      },
+
+      revertUpdate: () => {
+        set((state) => ({
+          tasks: [...state.tasks, task].sort(
+            (a, b) => a.createdAt - b.createdAt,
+          ),
+        }));
+      },
+
+      serverSync: async () => {
+        const response = await fetch("/api/daily-tasks", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ taskId: id, date: task.date }),
+        });
+        if (!response.ok) throw new Error("Failed to delete task");
+        return response.json();
+      },
+
+      cacheKeys: [task.date],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        get().saveToOfflineStorage(task.date);
+      },
+
+      showSuccessToast: false,
+      errorMessage: "Failed to delete task",
+    });
   },
 
-  clearCompletedTasks: (date?: string) => {
+  clearCompletedTasks: async (date?: string) => {
     const targetDate = date || get().selectedDate;
-    set((state) => ({
-      tasks: state.tasks.filter(
-        (task) => !(task.completed && task.date === targetDate),
-      ),
-    }));
+    const completedTasks = get().tasks.filter(
+      (task) => task.completed && task.date === targetDate,
+    );
 
-    // Trigger background sync
-    debouncedSync(() => get().syncToServer());
+    if (completedTasks.length === 0) return;
 
-    // Refresh unified search cache
-    refreshUnifiedSearch();
+    const tasksForDate = get()
+      .tasks.filter((task) => !(task.completed && task.date === targetDate))
+      .filter((t) => t.date === targetDate);
+
+    await executeMutation({
+      entityType: "dailyTasks",
+      entityId: targetDate,
+      action: "update",
+      data: { tasks: tasksForDate, date: targetDate },
+
+      optimisticUpdate: () => {
+        set((state) => ({
+          tasks: state.tasks.filter(
+            (task) => !(task.completed && task.date === targetDate),
+          ),
+        }));
+      },
+
+      revertUpdate: () => {
+        set((state) => ({
+          tasks: [...state.tasks, ...completedTasks].sort(
+            (a, b) => a.createdAt - b.createdAt,
+          ),
+        }));
+      },
+
+      serverSync: async () => {
+        const response = await fetch("/api/daily-tasks", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tasks: tasksForDate, date: targetDate }),
+        });
+        if (!response.ok) throw new Error("Failed to clear completed tasks");
+        return response.json();
+      },
+
+      cacheKeys: [targetDate],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+        get().saveToOfflineStorage(targetDate);
+      },
+
+      successMessage: `Cleared ${completedTasks.length} completed task${completedTasks.length !== 1 ? "s" : ""}`,
+      errorMessage: "Failed to clear completed tasks",
+    });
   },
 
   /**
@@ -305,7 +505,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       createdAt: Date.now(),
     }));
 
-    // Remove the original incomplete tasks from old dates and add the moved ones
+    // Update state
     set((state) => ({
       tasks: [
         // Keep only: completed tasks OR tasks from today/future (excluding old incomplete tasks we're moving)
@@ -316,9 +516,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       ],
     }));
 
-    // Save to offline storage and sync
+    // Save to offline storage and trigger immediate sync
     await get().saveToOfflineStorage(toDate);
-    debouncedSync(() => get().syncToServer(toDate));
+    await get().syncToServer(toDate);
 
     // Refresh unified search cache
     refreshUnifiedSearch();
@@ -462,7 +662,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       const data = await response.json();
 
-      // Merge server data with local data for the specific date
+      // Server data is the source of truth - simply use it
       const serverTasks: DailyTask[] = (data.tasks || []).map(
         (t: Omit<DailyTask, "date">) => ({
           ...t,
@@ -470,67 +670,32 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         }),
       );
 
-      // Keep local tasks for OTHER dates, merge with server for THIS date
+      // Keep local tasks for OTHER dates, replace with server for THIS date
       const localTasksOtherDates = state.tasks.filter((t) => t.date !== date);
-      const localTasksThisDate = state.tasks.filter((t) => t.date === date);
 
-      // Create maps for merging tasks of the same date
-      const serverTaskMap = new Map(serverTasks.map((t) => [t.id, t]));
-      const localTaskMap = new Map(localTasksThisDate.map((t) => [t.id, t]));
-
-      // Merge tasks for this date: take the most recently updated version
-      const mergedTasksThisDate: DailyTask[] = [];
-      const allTaskIds = new Set([
-        ...Array.from(serverTaskMap.keys()),
-        ...Array.from(localTaskMap.keys()),
-      ]);
-
-      allTaskIds.forEach((id) => {
-        const serverTask = serverTaskMap.get(id);
-        const localTask = localTaskMap.get(id);
-
-        if (serverTask && localTask) {
-          // Both exist - take the one with the latest update
-          const serverTime = serverTask.completedAt || serverTask.createdAt;
-          const localTime = localTask.completedAt || localTask.createdAt;
-          mergedTasksThisDate.push(
-            serverTime > localTime ? serverTask : localTask,
-          );
-        } else if (serverTask) {
-          mergedTasksThisDate.push(serverTask);
-        } else if (localTask) {
-          mergedTasksThisDate.push(localTask);
-        }
-      });
-
-      // Combine: other dates + merged this date
-      const allMergedTasks = [...localTasksOtherDates, ...mergedTasksThisDate];
+      // Combine: other dates + server data for this date
+      const allTasks = [...localTasksOtherDates, ...serverTasks];
 
       // Sort by createdAt
-      allMergedTasks.sort((a, b) => a.createdAt - b.createdAt);
+      allTasks.sort((a, b) => a.createdAt - b.createdAt);
 
       // Update lastFetchedAt for this date
       const newLastFetchedAt = new Map(state.lastFetchedAt);
       newLastFetchedAt.set(date, Date.now());
 
       set({
-        tasks: allMergedTasks,
+        tasks: allTasks,
         isSyncing: false,
         lastSyncedAt: Date.now(),
         syncError: null,
         lastFetchedAt: newLastFetchedAt,
       });
 
-      // Save to offline storage
-      await get().saveToOfflineStorage(date);
-
-      // If we merged local changes, push them to server
-      if (
-        localTasksThisDate.length > 0 &&
-        mergedTasksThisDate.length !== serverTasks.length
-      ) {
-        debouncedSync(() => get().syncToServer(date), 500);
-      }
+      // Save to offline storage with server dates
+      await get().saveToOfflineStorage(date, {
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      });
     } catch (error) {
       console.error("Error fetching daily tasks:", error);
       set({

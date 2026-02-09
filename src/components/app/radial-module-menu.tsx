@@ -99,7 +99,7 @@ export function RadialModuleMenu() {
   const handleMouseEnter = () => {
     setIsExpanded(true);
     // Delay expanding the hover area slightly to ensure smooth transition
-    setTimeout(() => setHoverAreaExpanded(true), 100);
+    setTimeout(() => setHoverAreaExpanded(true), 80);
   };
 
   const handleMouseLeave = () => {
@@ -130,7 +130,7 @@ export function RadialModuleMenu() {
                 scale: isExpanded ? 0.95 : 1,
                 opacity: isExpanded ? 0.7 : 1,
               }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
               className="relative"
             >
               <AnimatePresence mode="wait">
@@ -140,7 +140,7 @@ export function RadialModuleMenu() {
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ duration: 0.2 }}
+                    transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}
                   >
                     <ElegantButton
                       onClick={toggleExpanded}
@@ -154,13 +154,16 @@ export function RadialModuleMenu() {
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ duration: 0.2 }}
+                    transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}
                   >
-                    <SpaciousAiButton
+                    <ElegantButton
                       onClick={toggleExpanded}
-                      className="w-full sm:w-auto relative z-10"
-                      text="What's on your mind?"
-                    />
+                      className="whitespace-nowrap font-editor-serif relative z-10 !rounded-4xl"
+                    >
+                      <div className="px-4 text-xl instrument-serif-regular py-1">
+                        {"What's on your mind?"}
+                      </div>
+                    </ElegantButton>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -198,8 +201,8 @@ export function RadialModuleMenu() {
                         scale: 0,
                       }}
                       transition={{
-                        duration: 0.5,
-                        ease: [0.25, 0.46, 0.45, 0.94], // Slower, smoother easing
+                        duration: 0.35,
+                        ease: [0.4, 0, 0.2, 1], // Smooth, elegant easing
                       }}
                       style={{
                         left: "50%",
@@ -223,7 +226,7 @@ export function RadialModuleMenu() {
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: 10 }}
-                            transition={{ duration: 0.2 }}
+                            transition={{ duration: 0.15 }}
                             className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap"
                           >
                             <div className="px-3 py-1 rounded-lg bg-popover border border-border text-xs text-popover-foreground shadow-lg">
@@ -263,8 +266,8 @@ export function RadialModuleMenu() {
                       animate={{ pathLength: 1, opacity: 0.3 }}
                       exit={{ pathLength: 0, opacity: 0 }}
                       transition={{
-                        duration: 0.4,
-                        delay: index * 0.05,
+                        duration: 0.3,
+                        delay: index * 0.03,
                       }}
                     />
                   );

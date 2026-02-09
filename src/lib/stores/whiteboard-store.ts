@@ -6,6 +6,7 @@ import {
   OfflineWhiteboardItem,
 } from "@/lib/controllers/offline-db";
 import { toast } from "sonner";
+import { executeMutation } from "@/lib/controllers/mutation-handler";
 
 export interface WhiteboardNote {
   id: string;
@@ -87,19 +88,6 @@ function itemsToNotes(items: OfflineWhiteboardItem[]): WhiteboardNote[] {
       height: item.height,
       zIndex: item.zIndex,
     }));
-}
-
-/**
- * Debounce helper for sync operations
- */
-let syncTimeout: NodeJS.Timeout | null = null;
-function debouncedSync(syncFn: () => Promise<void>, delay = 2000) {
-  if (syncTimeout) {
-    clearTimeout(syncTimeout);
-  }
-  syncTimeout = setTimeout(() => {
-    syncFn();
-  }, delay);
 }
 
 export const useWhiteboardStore = create<WhiteboardState>()(
@@ -258,29 +246,74 @@ export const useWhiteboardStore = create<WhiteboardState>()(
             throw new Error("User ID is required");
           }
 
-          const items = notesToItems(notes, `whiteboard-${Date.now()}`);
+          const whiteboardId = `whiteboard-${Date.now()}`;
+          const items = notesToItems(notes, whiteboardId);
+          let newWhiteboard: OfflineWhiteboard | null = null;
 
-          const whiteboard = await offlineDB.createWhiteboard(
-            title,
-            items,
-            userId,
-            {
-              tags: options?.tags || [],
+          const result = await executeMutation<OfflineWhiteboard>({
+            entityType: "whiteboard",
+            entityId: whiteboardId,
+            action: "create",
+            data: { title, items, tags: options?.tags || [] } as any,
+
+            optimisticUpdate: async () => {
+              // Create whiteboard in offline database immediately
+              newWhiteboard = await offlineDB.createWhiteboard(
+                title,
+                items,
+                userId,
+                {
+                  tags: options?.tags || [],
+                },
+              );
+
+              if (newWhiteboard) {
+                // Update store state immediately
+                set((state) => ({
+                  whiteboards: [newWhiteboard!, ...state.whiteboards],
+                }));
+              }
             },
-          );
 
-          set((state) => ({
-            whiteboards: [whiteboard, ...state.whiteboards],
-          }));
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch("/api/whiteboards/sync", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: whiteboardId,
+                  title,
+                  tags: options?.tags || [],
+                  items,
+                }),
+              });
 
-          // Background sync to cloud
-          debouncedSync(() =>
-            get()
-              .syncToCloud(whiteboard)
-              .then(() => {}),
-          );
+              if (!response.ok) {
+                throw new Error("Failed to create whiteboard on server");
+              }
 
-          return whiteboard;
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Remove the optimistic whiteboard from store on failure
+              if (newWhiteboard) {
+                set((state) => ({
+                  whiteboards: state.whiteboards.filter(
+                    (wb) => wb.id !== newWhiteboard!.id,
+                  ),
+                }));
+              }
+            },
+
+            cacheKeys: [whiteboardId],
+            showSuccessToast: true,
+            successMessage: "Whiteboard created",
+            showErrorToast: true,
+            errorMessage: "Failed to create whiteboard",
+          });
+
+          return newWhiteboard;
         } catch (error) {
           console.error("Failed to create whiteboard:", error);
           set({
@@ -295,6 +328,9 @@ export const useWhiteboardStore = create<WhiteboardState>()(
 
       updateWhiteboard: async (id, updates) => {
         try {
+          // Store previous state for revert
+          const previousState = get().whiteboards;
+
           const updateData: Parameters<typeof offlineDB.updateWhiteboard>[1] =
             {};
 
@@ -314,24 +350,65 @@ export const useWhiteboardStore = create<WhiteboardState>()(
             updateData.canvasOffsetY = updates.canvasOffsetY;
           }
 
-          const updated = await offlineDB.updateWhiteboard(id, updateData);
+          let updatedWhiteboard: OfflineWhiteboard | null = null;
 
-          if (updated) {
-            set((state) => ({
-              whiteboards: state.whiteboards.map((wb) =>
-                wb.id === id ? updated : wb,
-              ),
-            }));
+          const result = await executeMutation<OfflineWhiteboard>({
+            entityType: "whiteboard",
+            entityId: id,
+            action: "update",
+            data: updateData as any,
 
-            // Background sync to cloud
-            debouncedSync(() =>
-              get()
-                .syncToCloud(updated)
-                .then(() => {}),
-            );
-          }
+            optimisticUpdate: async () => {
+              // Update in offline database immediately
+              updatedWhiteboard = await offlineDB.updateWhiteboard(
+                id,
+                updateData,
+              );
 
-          return updated || null;
+              if (updatedWhiteboard) {
+                // Update in store immediately
+                set((state) => ({
+                  whiteboards: state.whiteboards.map((wb) =>
+                    wb.id === id ? updatedWhiteboard! : wb,
+                  ),
+                }));
+              }
+            },
+
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch("/api/whiteboards/sync", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id,
+                  title: updateData.title,
+                  tags: updateData.tags,
+                  items: updateData.items,
+                  canvasOffsetX: updateData.canvasOffsetX,
+                  canvasOffsetY: updateData.canvasOffsetY,
+                }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to update whiteboard on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Revert to previous state
+              set({ whiteboards: previousState });
+            },
+
+            cacheKeys: [id],
+            showSuccessToast: false, // Don't show toast for updates (too noisy)
+            showErrorToast: true,
+            errorMessage: "Failed to update whiteboard",
+          });
+
+          return updatedWhiteboard;
         } catch (error) {
           console.error("Failed to update whiteboard:", error);
           set({
@@ -346,28 +423,54 @@ export const useWhiteboardStore = create<WhiteboardState>()(
 
       deleteWhiteboard: async (id) => {
         try {
-          await offlineDB.deleteWhiteboard(id);
+          // Store previous state for revert
+          const previousState = get().whiteboards;
+          const deletedWhiteboard = previousState.find((wb) => wb.id === id);
 
-          set((state) => ({
-            whiteboards: state.whiteboards.filter((wb) => wb.id !== id),
-          }));
-
-          // Background sync deletion to cloud
-          const guestId = localStorage.getItem("guestUserId");
-          const userId =
-            sessionStorage.getItem("userId") || localStorage.getItem("userId");
-          const isAuthenticated =
-            userId && userId !== guestId && !userId?.startsWith("guest-");
-
-          if (isAuthenticated && navigator.onLine) {
-            try {
-              await fetch(`/api/whiteboards/${id}`, { method: "DELETE" });
-            } catch (error) {
-              console.error("Failed to delete whiteboard from cloud:", error);
-            }
+          if (!deletedWhiteboard) {
+            throw new Error("Whiteboard not found");
           }
 
-          return true;
+          const result = await executeMutation({
+            entityType: "whiteboard",
+            entityId: id,
+            action: "delete",
+
+            optimisticUpdate: async () => {
+              // Delete from offline database immediately
+              await offlineDB.deleteWhiteboard(id);
+
+              // Remove from store immediately
+              set((state) => ({
+                whiteboards: state.whiteboards.filter((wb) => wb.id !== id),
+              }));
+            },
+
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch(`/api/whiteboards/${id}`, {
+                method: "DELETE",
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to delete whiteboard on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Revert to previous state
+              set({ whiteboards: previousState });
+            },
+
+            cacheKeys: [id],
+            showSuccessToast: false, // Don't show toast for deletes (too noisy)
+            showErrorToast: true,
+            errorMessage: "Failed to delete whiteboard",
+          });
+
+          return result.success;
         } catch (error) {
           console.error("Failed to delete whiteboard:", error);
           set({
@@ -382,23 +485,61 @@ export const useWhiteboardStore = create<WhiteboardState>()(
 
       archiveWhiteboard: async (id) => {
         try {
-          const updated = await offlineDB.updateWhiteboard(id, {
-            isArchived: true,
+          // Store previous state for revert
+          const previousState = get().whiteboards;
+          let archivedWhiteboard: OfflineWhiteboard | null = null;
+
+          const result = await executeMutation<OfflineWhiteboard>({
+            entityType: "whiteboard",
+            entityId: id,
+            action: "update",
+            data: { isArchived: true } as any,
+
+            optimisticUpdate: async () => {
+              // Update in offline database immediately
+              archivedWhiteboard = await offlineDB.updateWhiteboard(id, {
+                isArchived: true,
+              });
+
+              if (archivedWhiteboard) {
+                // Remove from store immediately (archived items are filtered out)
+                set((state) => ({
+                  whiteboards: state.whiteboards.filter((wb) => wb.id !== id),
+                }));
+              }
+            },
+
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch("/api/whiteboards/sync", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id,
+                  isArchived: true,
+                }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to archive whiteboard on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Revert to previous state
+              set({ whiteboards: previousState });
+            },
+
+            cacheKeys: [id],
+            showSuccessToast: true,
+            successMessage: "Whiteboard archived",
+            showErrorToast: true,
+            errorMessage: "Failed to archive whiteboard",
           });
 
-          if (updated) {
-            set((state) => ({
-              whiteboards: state.whiteboards.filter((wb) => wb.id !== id),
-            }));
-
-            debouncedSync(() =>
-              get()
-                .syncToCloud(updated)
-                .then(() => {}),
-            );
-          }
-
-          return true;
+          return result.success;
         } catch (error) {
           console.error("Failed to archive whiteboard:", error);
           return false;

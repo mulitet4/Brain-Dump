@@ -18,6 +18,26 @@ Brain Dump is a personal knowledge management system with offline-first capabili
 3. **Zustand is for Reactive UI State ONLY** - No `persist` middleware for data
 4. **Sync Queue handles Offline → Online** - All offline changes queue for server sync
 
+## Mutation Handler (A+D Hybrid) — Overview
+
+To provide a single, consistent pattern for all write operations across modules we use the "A+D" hybrid approach implemented in `src/lib/controllers/mutation-handler.ts`.
+
+- Purpose: Give fast optimistic UX while ensuring reliable server persistence and robust offline support.
+- Pattern summary:
+  1. Optimistic UI update (apply change locally immediately)
+  2. Immediate server sync (if online)
+  3. On success: invalidate/refresh caches and show success feedback
+  4. On failure or offline: queue the mutation in Dexie syncQueue and show offline/error feedback
+  5. Retry and conflict handling performed by the sync service when the device returns online
+
+Key benefits:
+
+- Removes unsafe debouncing that previously caused data loss
+- Standardizes error handling and rollback behavior across modules
+- Ensures all offline edits are captured and retried automatically
+
+See the developer guide for migration steps, examples, and testing: `docs/SYNC_DEVELOPER_GUIDE.md`.
+
 ---
 
 ## 📊 Data Flow Architecture

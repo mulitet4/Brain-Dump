@@ -2,10 +2,10 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { Note } from "@prisma/client";
 import { offlineDB, OfflineNote } from "@/lib/controllers/offline-db";
-import { syncService, SyncStatus } from "@/lib/controllers/sync-service";
 import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
 import { useUnifiedSearchStore } from "./unified-search-store";
+import { executeMutation } from "@/lib/controllers/mutation-handler";
 
 /**
  * Refresh unified search cache after note mutations
@@ -34,7 +34,6 @@ interface OfflineNotesState {
   isLoading: boolean;
   error: string | null;
   lastFetched: number | null;
-  syncStatus: SyncStatus | null;
 
   // Actions
   fetchNotes: (force?: boolean) => Promise<void>;
@@ -60,13 +59,11 @@ interface OfflineNotesState {
   searchNotes: (query: string) => Promise<OfflineNoteWithTags[]>;
   clearError: () => void;
   forceRefresh: () => Promise<void>;
-  triggerSync: () => Promise<void>;
   syncOfflineNotesToServer: () => Promise<void>;
 
   // Helper methods
   getNoteById: (noteId: string) => OfflineNoteWithTags | undefined;
   needsInitialLoad: () => boolean;
-  initializeOfflineStore: (userId: string) => Promise<void>;
 }
 
 export const useOfflineNotesStore = create<OfflineNotesState>()(
@@ -76,21 +73,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       isLoading: false,
       error: null,
       lastFetched: null,
-      syncStatus: null,
-
-      initializeOfflineStore: async (userId: string) => {
-        if (!userId) return;
-
-        // Set up sync status listener
-        if (typeof window !== "undefined" && syncService) {
-          syncService.onStatusChange((status) => {
-            set({ syncStatus: status });
-          });
-        }
-
-        // Initial data fetch - this will now show offline notes first, then sync
-        await get().fetchNotes(true);
-      },
 
       fetchNotes: async (force = false) => {
         const state = get();
@@ -139,14 +121,28 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           // BACKGROUND CLOUD SYNC: For authenticated online users, fetch from cloud in background
           if (isAuthenticated && isOnline) {
             try {
-              // Update sync status to show we're syncing
-              set({ syncStatus: { ...state.syncStatus, isSyncing: true } });
+              // Fetch from server API
+              const response = await fetch("/api/notes");
 
-              const result = await syncService.fetchFromCloudFirst(userId);
+              if (response.ok) {
+                const serverNotes = await response.json();
 
-              if (result) {
+                // Update offline cache with server data
+                await offlineDB.clearAllNotesForUser(userId);
+                for (const note of serverNotes) {
+                  await offlineDB.createNote(
+                    note.title,
+                    note.content,
+                    userId,
+                    note.tags || [],
+                    note.id, // Preserve server ID
+                    note.createdAt, // Preserve createdAt
+                    note.updatedAt, // Preserve updatedAt
+                  );
+                }
+
                 // Map notes with tags
-                const cloudNotesWithTags = result.notes.map((note) => ({
+                const cloudNotesWithTags = serverNotes.map((note: any) => ({
                   ...note,
                   tags: note.tags || [],
                 }));
@@ -156,26 +152,24 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
                   notes: cloudNotesWithTags,
                   isLoading: false,
                   lastFetched: Date.now(),
-                  syncStatus: { ...state.syncStatus, isSyncing: false },
                 });
 
-                // Notify about conflicts if any
-                if (result.conflicts && result.conflicts.length > 0) {
-                  toast.info(
-                    `${result.conflicts.length} conflict(s) detected. Check notes starting with [Conflict].`,
-                  );
-                }
-
-                return;
+                // Refresh unified search cache
+                refreshUnifiedSearch();
+              } else {
+                console.warn(
+                  "Failed to fetch from server, keeping offline data",
+                );
+                set({
+                  isLoading: false,
+                });
               }
             } catch (cloudError) {
               console.warn(
                 "Cloud sync failed, keeping offline data:",
                 cloudError,
               );
-              // Keep offline data, just update sync status
               set({
-                syncStatus: { ...state.syncStatus, isSyncing: false },
                 isLoading: false,
               });
             }
@@ -186,15 +180,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               isLoading: false,
               lastFetched: Date.now(),
             });
-          }
-
-          // Try additional background sync if needed (for pending operations)
-          if (isOnline && isAuthenticated && force) {
-            try {
-              await syncService.triggerSync();
-            } catch (syncError) {
-              console.warn("Background sync failed:", syncError);
-            }
           }
         } catch (error) {
           console.error("Error fetching notes:", error);
@@ -243,37 +228,78 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             }
           }
 
-          // Create note in offline database with the user ID
-          const noteId = crypto.randomUUID
+          // Generate a temporary ID for optimistic update
+          const tempNoteId = crypto.randomUUID
             ? crypto.randomUUID()
             : `temp-${Date.now()}`;
-          const newNote = await offlineDB.createNote(
-            title,
-            normalizedContent,
-            userId,
-            finalTags,
-          );
 
-          if (newNote) {
-            // Update store state
-            set((state) => ({
-              notes: [newNote, ...state.notes],
-            }));
+          // Optimistic new note object
+          let optimisticNote: OfflineNoteWithTags | null = null;
 
-            // Trigger background sync
-            syncService.triggerSync();
+          const result = await executeMutation<OfflineNoteWithTags>({
+            entityType: "note",
+            entityId: tempNoteId,
+            action: "create",
+            data: { title, content: normalizedContent, tags: finalTags } as any,
 
-            // Refresh unified search cache
-            refreshUnifiedSearch();
-          }
+            optimisticUpdate: async () => {
+              // Create note in offline database immediately
+              optimisticNote = await offlineDB.createNote(
+                title,
+                normalizedContent,
+                userId,
+                finalTags,
+              );
 
-          if (newNote) {
-            try {
-              toast.success("Saved note");
-            } catch (e) {}
-          }
+              if (optimisticNote) {
+                // Update store state immediately
+                set((state) => ({
+                  notes: [optimisticNote!, ...state.notes],
+                }));
+              }
+            },
 
-          return newNote;
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch("/api/notes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  title,
+                  content: normalizedContent,
+                  tags: finalTags,
+                }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to create note on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Remove the optimistic note from store on failure
+              if (optimisticNote) {
+                set((state) => ({
+                  notes: state.notes.filter((n) => n.id !== optimisticNote!.id),
+                }));
+              }
+            },
+
+            cacheKeys: [tempNoteId],
+            showSuccessToast: true,
+            successMessage: "Saved note",
+            showErrorToast: true,
+            errorMessage: "Failed to save note",
+
+            onSuccess: () => {
+              // Refresh unified search cache
+              refreshUnifiedSearch();
+            },
+          });
+
+          return optimisticNote;
         } catch (error) {
           console.error("Error adding note:", error);
           set({ error: "Failed to add note" });
@@ -412,26 +438,69 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           // Normalize content to TipTap JSON format
           const normalizedContent = normalizeNoteContent(content);
 
-          const updatedNote = await offlineDB.updateNote(noteId, {
-            title,
-            content: normalizedContent,
-            tags,
+          // Store previous state for revert
+          const previousState = get().notes;
+          let updatedNote: OfflineNote | null = null;
+
+          const result = await executeMutation<OfflineNote>({
+            entityType: "note",
+            entityId: noteId,
+            action: "update",
+            data: { title, content: normalizedContent, tags } as any,
+
+            optimisticUpdate: async () => {
+              // Update in offline database immediately
+              updatedNote = await offlineDB.updateNote(noteId, {
+                title,
+                content: normalizedContent,
+                tags,
+              });
+
+              if (updatedNote) {
+                // Update in store immediately
+                set((state) => ({
+                  notes: state.notes.map((note) =>
+                    note.id === noteId ? { ...note, ...updatedNote } : note,
+                  ),
+                }));
+              }
+            },
+
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch("/api/notes", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: noteId,
+                  title,
+                  content: normalizedContent,
+                  tags,
+                }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to update note on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Revert to previous state
+              set({ notes: previousState });
+            },
+
+            cacheKeys: [noteId],
+            showSuccessToast: false, // Don't show toast for updates (too noisy)
+            showErrorToast: true,
+            errorMessage: "Failed to update note",
+
+            onSuccess: () => {
+              // Refresh unified search cache
+              refreshUnifiedSearch();
+            },
           });
-
-          if (updatedNote) {
-            // Update in store
-            set((state) => ({
-              notes: state.notes.map((note) =>
-                note.id === noteId ? { ...note, ...updatedNote } : note,
-              ),
-            }));
-
-            // Trigger background sync
-            syncService.triggerSync();
-
-            // Refresh unified search cache
-            refreshUnifiedSearch();
-          }
 
           return updatedNote;
         } catch (error) {
@@ -443,20 +512,61 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
       deleteNote: async (noteId: string) => {
         try {
-          await offlineDB.deleteNote(noteId);
+          // Store previous state for revert
+          const previousState = get().notes;
+          const deletedNote = previousState.find((n) => n.id === noteId);
 
-          // Remove from store
-          set((state) => ({
-            notes: state.notes.filter((note) => note.id !== noteId),
-          }));
+          if (!deletedNote) {
+            throw new Error("Note not found");
+          }
 
-          // Trigger background sync
-          syncService.triggerSync();
+          const result = await executeMutation({
+            entityType: "note",
+            entityId: noteId,
+            action: "delete",
 
-          // Refresh unified search cache
-          refreshUnifiedSearch();
+            optimisticUpdate: async () => {
+              // Delete from offline database immediately
+              await offlineDB.deleteNote(noteId);
 
-          return true;
+              // Remove from store immediately
+              set((state) => ({
+                notes: state.notes.filter((note) => note.id !== noteId),
+              }));
+            },
+
+            serverSync: async () => {
+              // Sync to server
+              const response = await fetch("/api/notes", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: noteId }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to delete note on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Revert to previous state
+              set({ notes: previousState });
+            },
+
+            cacheKeys: [noteId],
+            showSuccessToast: false, // Don't show toast for deletes (too noisy)
+            showErrorToast: true,
+            errorMessage: "Failed to delete note",
+
+            onSuccess: () => {
+              // Refresh unified search cache
+              refreshUnifiedSearch();
+            },
+          });
+
+          return result.success;
         } catch (error) {
           console.error("Error deleting note:", error);
           set({ error: "Failed to delete note" });
@@ -466,21 +576,57 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
       batchDeleteNotes: async (noteIds: string[]) => {
         try {
-          // Delete all notes
-          await Promise.all(noteIds.map((id) => offlineDB.deleteNote(id)));
+          // Store previous state for revert
+          const previousState = get().notes;
 
-          // Remove from store
-          set((state) => ({
-            notes: state.notes.filter((note) => !noteIds.includes(note.id)),
-          }));
+          const result = await executeMutation({
+            entityType: "note",
+            entityId: `batch-${noteIds.join(",")}`,
+            action: "delete",
 
-          // Trigger background sync
-          syncService.triggerSync();
+            optimisticUpdate: async () => {
+              // Delete all notes from offline database immediately
+              await Promise.all(noteIds.map((id) => offlineDB.deleteNote(id)));
 
-          // Refresh unified search cache
-          refreshUnifiedSearch();
+              // Remove from store immediately
+              set((state) => ({
+                notes: state.notes.filter((note) => !noteIds.includes(note.id)),
+              }));
+            },
 
-          return true;
+            serverSync: async () => {
+              // Sync to server (batch delete)
+              const response = await fetch("/api/notes", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ids: noteIds }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to batch delete notes on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: () => {
+              // Revert to previous state
+              set({ notes: previousState });
+            },
+
+            cacheKeys: noteIds,
+            showSuccessToast: true,
+            successMessage: `Deleted ${noteIds.length} note(s)`,
+            showErrorToast: true,
+            errorMessage: "Failed to delete notes",
+
+            onSuccess: () => {
+              // Refresh unified search cache
+              refreshUnifiedSearch();
+            },
+          });
+
+          return result.success;
         } catch (error) {
           console.error("Error batch deleting notes:", error);
           set({ error: "Failed to delete notes" });
@@ -539,11 +685,6 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
       forceRefresh: async () => {
         await get().fetchNotes(true);
-      },
-
-      triggerSync: async () => {
-        if (typeof window === "undefined" || !syncService) return;
-        await syncService.triggerSync();
       },
 
       getNoteById: (noteId: string) => {
