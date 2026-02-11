@@ -27,22 +27,28 @@ To provide a single, consistent pattern for all write operations across modules 
 - Pattern summary:
   1. Optimistic UI update (apply change locally immediately)
   2. **Check authentication AND online status** before attempting server sync
-  3. If authenticated + online: immediate server sync
-  4. If guest mode or offline: queue the mutation in Dexie syncQueue
-  5. On success: invalidate/refresh caches and show success feedback
-  6. Retry and conflict handling performed by the sync service when the device returns online
+  3. If authenticated + online: attempt immediate server sync
+  4. **On server failure: preserve changes and queue for retry** (no revert)
+  5. If guest mode or offline: queue the mutation in Dexie syncQueue
+  6. On success: invalidate/refresh caches and show success feedback
+  7. Retry and conflict handling performed by the sync service when the device returns online
 
 Key benefits:
 
 - **Prevents 401 errors for guest users** - authentication checked at the mutation handler level
+- **Prevents data loss from temporary failures** - changes preserved and queued for retry instead of reverted
 - Removes unsafe debouncing that previously caused data loss
-- Standardizes error handling and rollback behavior across modules
+- Standardizes error handling and queue behavior across modules
 - Ensures all offline edits are captured and retried automatically
 - **Seamless guest mode support** - no server calls until user signs in
 
 ### Critical Implementation Detail
 
-The mutation handler checks BOTH `isAuthenticated()` AND `isOnline()` before attempting server sync:
+The mutation handler implements two key architectural decisions:
+
+#### 1. Two-Layer Authentication Check
+
+Checks BOTH `isAuthenticated()` AND `isOnline()` before attempting server sync:
 
 ```typescript
 // src/lib/controllers/mutation-handler.ts
@@ -51,7 +57,12 @@ const isNetworkOnline = isOnline();
 
 if (isAuth && isNetworkOnline) {
   // Authenticated + online: sync to server
-  await serverSync();
+  try {
+    await serverSync();
+  } catch (error) {
+    // Server failed - queue for retry, DON'T revert
+    await offlineDB.addToSyncQueue(action, entityType, entityId, data);
+  }
 } else {
   // Guest mode or offline: queue for later
   await offlineDB.addToSyncQueue(action, entityType, entityId, data);
@@ -61,12 +72,28 @@ if (isAuth && isNetworkOnline) {
 }
 ```
 
-This two-level check ensures:
+This ensures:
 
 - Guest users NEVER trigger server API calls
 - No 401 errors in console for guest operations
 - Data properly queued for sync after sign-in
 - Silent, graceful handling of guest mode
+
+#### 2. No Revert on Server Failure
+
+When server sync fails, the optimistic update is **preserved** (not reverted):
+
+- **User's change remains visible** in the UI
+- **Data saved to Dexie** for persistence across refreshes
+- **Queued for automatic retry** when connection is restored
+- **Only reverted** if queueing itself fails (critical failure - e.g., IndexedDB quota exceeded)
+
+**Why this matters:**
+
+- Prevents data loss from temporary network/server issues
+- Better user experience - work is never lost
+- Automatic retry when conditions improve
+- Matches user's mental model (they made a change, it should persist)
 
 See the developer guide for migration steps, examples, and testing: `.github/SYNC_DEVELOPER_GUIDE.md`.
 

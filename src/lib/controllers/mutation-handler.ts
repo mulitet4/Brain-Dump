@@ -2,19 +2,28 @@
  * Unified Mutation Handler - A+D Hybrid Sync Architecture
  *
  * Implements the standardized pattern for all write operations:
- * 1. Optimistic UI update
+ * 1. Optimistic UI update (change applied immediately)
  * 2. Check authentication AND online status
- * 3. If authenticated + online: immediate server sync
- * 4. If guest mode or offline: queue for later sync
- * 5. Cache invalidation on success
- * 6. User feedback via toasts
+ * 3. If authenticated + online: attempt immediate server sync
+ * 4. On success: invalidate cache and confirm
+ * 5. On failure: queue for retry WITHOUT reverting (data preserved locally)
+ * 6. If guest mode or offline: queue for later sync
+ * 7. User feedback via toasts
  *
- * CRITICAL: This handler checks BOTH isAuthenticated() AND isOnline() before
- * attempting server sync. This prevents 401 errors for guest users and ensures
- * all guest data is properly queued for sync when they sign in.
+ * CRITICAL DESIGN DECISIONS:
  *
- * Last Updated: February 11, 2026 - Added authentication check to prevent
- * guest users from triggering server API calls.
+ * 1. Authentication Check: Checks BOTH isAuthenticated() AND isOnline() before
+ *    attempting server sync. This prevents 401 errors for guest users and ensures
+ *    all guest data is properly queued for sync when they sign in.
+ *
+ * 2. No Revert on Server Failure: When server sync fails, the optimistic update
+ *    is preserved (NOT reverted) and queued for retry. This prevents data loss
+ *    from temporary network issues or server errors. User sees their change
+ *    immediately and it will sync when connection is restored.
+ *
+ * Last Updated: February 11, 2026
+ * - Added authentication check to prevent guest users from triggering server API calls
+ * - Changed failure handling to queue for retry instead of reverting changes
  */
 
 import { toast } from "sonner";
@@ -36,10 +45,11 @@ export interface MutationOptions<T> {
   // Data
   data?: T;
 
-  // Optimistic update function
+  // Optimistic update function (applied immediately to UI and offline DB)
   optimisticUpdate: () => void;
 
-  // Revert function (called on failure)
+  // Revert function (ONLY used if queueing fails - rare critical failure case)
+  // In normal operation, changes are preserved and queued for retry on server failure
   revertUpdate: () => void;
 
   // Server sync function
@@ -125,31 +135,40 @@ export async function executeMutation<T>(
     } catch (error) {
       console.error(`Mutation failed (${action} ${entityType}):`, error);
 
-      // STEP 7: REVERT OPTIMISTIC UPDATE
-      try {
-        revertUpdate();
-      } catch (revertError) {
-        console.error("Revert failed:", revertError);
-      }
-
-      // STEP 8: ADD TO SYNC QUEUE for retry
+      // STEP 7: ADD TO SYNC QUEUE for retry (DON'T revert - keep optimistic update)
+      // User sees their change immediately, and it will sync when connection is restored
       try {
         await offlineDB.addToSyncQueue(action, entityType, entityId, data);
+        console.log(
+          `[Mutation] Queued ${action} ${entityType} for retry (server error)`,
+        );
       } catch (queueError) {
         console.error("Failed to add to sync queue:", queueError);
+
+        // Only revert if we can't queue for retry (critical failure)
+        try {
+          revertUpdate();
+          console.log(
+            `[Mutation] Reverted ${action} ${entityType} (queue failed)`,
+          );
+        } catch (revertError) {
+          console.error("Revert failed:", revertError);
+        }
       }
 
-      // STEP 9: ERROR FEEDBACK
+      // STEP 8: ERROR FEEDBACK - inform user it will retry
       if (showErrorToast) {
         toast.error(
-          errorMessage || `Failed to ${action}. Will retry when online.`,
+          errorMessage ||
+            `Saved locally. Will sync when connection is restored.`,
         );
       }
 
-      // STEP 10: ERROR CALLBACK
+      // STEP 9: ERROR CALLBACK
       onError?.(error as Error);
 
-      return { success: false, error: error as Error };
+      // Still return success: true because data is saved locally and queued
+      return { success: true, result: { queued: true, error: error as Error } };
     }
   } else {
     // OFFLINE OR GUEST MODE FLOW

@@ -68,6 +68,38 @@ if (isAuth && isNetworkOnline) {
 - **After**: Checks BOTH `isAuthenticated()` AND `isOnline()` - guests never trigger server requests → no errors
 - **Result**: Seamless guest experience with no failed requests or console spam
 
+### No Revert on Server Failure
+
+When server sync fails (network error, server error, etc.), the mutation handler does NOT revert the optimistic update:
+
+```typescript
+// src/lib/controllers/mutation-handler.ts
+try {
+  const result = await serverSync();
+  // Success! Invalidate cache and confirm
+} catch (error) {
+  // Server failed - DON'T revert the change!
+  // Instead, queue for retry
+  await offlineDB.addToSyncQueue(action, entityType, entityId, data);
+
+  // User keeps their change, it will sync when connection is restored
+  toast.error("Saved locally. Will sync when connection is restored.");
+
+  // Return success: true because data is preserved
+  return { success: true, result: { queued: true } };
+}
+```
+
+**Why This Matters:**
+
+- **Before**: Server failures caused data loss - optimistic update was reverted
+- **After**: Data preserved locally and queued for automatic retry
+- **Result**: Better UX - users never lose their work due to temporary network/server issues
+
+**When Revert IS Used:**
+
+Only in the rare case where queueing itself fails (e.g., IndexedDB quota exceeded). This is a critical failure scenario and the only time we revert to prevent UI showing data that can't be persisted.
+
 ## Where to find the implementation
 
 - **Mutation handler**: `src/lib/controllers/mutation-handler.ts` - Centralized mutation logic with auth checks
@@ -90,7 +122,7 @@ Use `executeMutation<T>(options)` for any write operation. The mutation handler 
 - **entityId**: stable id for the entity (or temp id for creates)
 - **action**: `create | update | delete`
 - **optimisticUpdate**: function that applies the change locally (updates Dexie + UI state immediately)
-- **revertUpdate**: function that reverts optimistic changes on failure
+- **revertUpdate**: function that reverts changes (ONLY used if queueing fails - rare critical failure case)
 - **serverSync**: function that performs the HTTP call to the API (mutation handler checks auth first)
 - **cacheKeys**: array of cache keys (used by invalidateCache)
 
@@ -98,6 +130,16 @@ Use `executeMutation<T>(options)` for any write operation. The mutation handler 
 
 - **onSuccess** / **onError**: callbacks for additional handling
 - **showSuccessToast** / **showErrorToast**: boolean flags (default: true)
+- **successMessage** / **errorMessage**: custom toast messages
+
+### Key Implementation Details:
+
+1. **optimisticUpdate** must save to BOTH Dexie and Zustand store
+2. **serverSync** should NOT check authentication - the mutation handler does this
+3. **revertUpdate** is a safety fallback - only called if queueing fails (very rare)
+4. **Server failures do NOT revert** - changes are preserved and queued for retry
+5. **Guest users**: optimistic update runs, serverSync is skipped, data queued for later
+
 - **successMessage** / **errorMessage**: custom toast messages
 
 ### Key Implementation Details:
