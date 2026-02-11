@@ -1,21 +1,13 @@
 import { create } from "zustand";
-import { offlineDB, OfflineJournalEntry } from "@/lib/controllers/offline-db";
+import {
+  offlineDB,
+  OfflineJournalEntry,
+  getCurrentUserId,
+  isAuthenticated,
+  isOnline,
+} from "@/lib/controllers/offline-db";
 import { useUnifiedSearchStore } from "./unified-search-store";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
-
-/**
- * Get the current user ID from storage
- * Uses the same logic as other stores for consistency
- */
-function getCurrentUserId(): string {
-  if (typeof window === "undefined") return "server-side";
-  return (
-    sessionStorage.getItem("userId") ||
-    localStorage.getItem("userId") ||
-    localStorage.getItem("guestUserId") ||
-    "anonymous"
-  );
-}
 
 export interface JournalEntry {
   id: string;
@@ -338,6 +330,12 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
     // First, show cached data from Dexie
     await get().initializeFromOffline();
 
+    // Skip server fetch for guest users or when offline - use offline data
+    if (!isAuthenticated() || !isOnline()) {
+      console.log("[Journal] Using offline data - guest mode or offline");
+      return;
+    }
+
     try {
       set({ isSyncing: true, syncError: null });
 
@@ -381,6 +379,14 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
   },
 
   fetchEntriesForMonth: async (year: number, month: number) => {
+    // Skip server fetch for guest users or when offline - use offline data
+    if (!isAuthenticated() || !isOnline()) {
+      console.log(
+        "[Journal] Using offline data for month - guest mode or offline",
+      );
+      return;
+    }
+
     try {
       set({ isSyncing: true, syncError: null });
 
@@ -426,6 +432,12 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
   },
 
   fetchMoodData: async (startDate: string, endDate: string) => {
+    // Skip server fetch for guest users or when offline
+    if (!isAuthenticated() || !isOnline()) {
+      console.log("[Journal] Cannot fetch mood data - guest mode or offline");
+      return [];
+    }
+
     try {
       const response = await fetch(
         `/api/journal?moodStart=${startDate}&moodEnd=${endDate}`,
@@ -443,6 +455,12 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
   },
 
   fetchStreak: async () => {
+    // Skip server fetch for guest users or when offline
+    if (!isAuthenticated() || !isOnline()) {
+      console.log("[Journal] Cannot fetch streak - guest mode or offline");
+      return { currentStreak: 0, longestStreak: 0, totalEntries: 0 };
+    }
+
     try {
       const response = await fetch("/api/journal?streak=true");
 

@@ -1,7 +1,13 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { Note } from "@prisma/client";
-import { offlineDB, OfflineNote } from "@/lib/controllers/offline-db";
+import {
+  offlineDB,
+  OfflineNote,
+  getCurrentUserId,
+  isAuthenticated as checkIsAuthenticated,
+  isOnline as checkIsOnline,
+} from "@/lib/controllers/offline-db";
 import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
 import { useUnifiedSearchStore } from "./unified-search-store";
@@ -13,8 +19,7 @@ import { executeMutation } from "@/lib/controllers/mutation-handler";
 function refreshUnifiedSearch() {
   try {
     if (typeof window !== "undefined") {
-      const userId =
-        sessionStorage.getItem("userId") || localStorage.getItem("userId");
+      const userId = getCurrentUserId();
 
       if (userId && !userId.startsWith("guest-")) {
         useUnifiedSearchStore.getState().refreshCache(userId, "notes");
@@ -78,25 +83,15 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         const state = get();
 
         try {
-          // Get user ID - check if it's a real authenticated user (not guest)
-          const userId =
-            typeof window !== "undefined"
-              ? sessionStorage.getItem("userId") ||
-                localStorage.getItem("userId")
-              : null;
-
-          const guestId =
-            typeof window !== "undefined"
-              ? localStorage.getItem("guestUserId")
-              : null;
+          // Get user ID
+          const userId = getCurrentUserId();
 
           if (!userId) {
             throw new Error("User ID is required");
           }
 
-          const isAuthenticated =
-            userId && userId !== guestId && !userId.startsWith("guest-");
-          const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+          const isAuth = checkIsAuthenticated();
+          const isOnlineStatus = checkIsOnline();
 
           // IMMEDIATE OFFLINE LOAD: Always load offline notes first for instant UI
           const offlineNotes = await offlineDB.getNotes(userId);
@@ -119,7 +114,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           }
 
           // BACKGROUND CLOUD SYNC: For authenticated online users, fetch from cloud in background
-          if (isAuthenticated && isOnline) {
+          if (isAuth && isOnlineStatus) {
             try {
               // Fetch from server API
               const response = await fetch("/api/notes");
@@ -193,11 +188,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       addNote: async (title: string, content: string, tags?: string[]) => {
         try {
           // Get the current user ID from the session
-          const userId =
-            typeof window !== "undefined"
-              ? sessionStorage.getItem("userId") ||
-                localStorage.getItem("userId")
-              : null;
+          const userId = getCurrentUserId();
 
           if (!userId) {
             throw new Error("User ID is required");
@@ -314,14 +305,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       ) => {
         try {
           // Get user ID (could be guest ID)
-          const userId =
-            typeof window !== "undefined"
-              ? sessionStorage.getItem("userId") ||
-                localStorage.getItem("userId") ||
-                localStorage.getItem("guestUserId")
-              : null;
+          const userId = getCurrentUserId();
 
-          if (!userId) {
+          if (!userId || userId === "anonymous") {
             // Create a guest ID if none exists
             const guestId = `guest-${Date.now()}`;
             if (typeof window !== "undefined") {
@@ -330,7 +316,8 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             }
           }
 
-          const finalUserId = userId || `guest-${Date.now()}`;
+          const finalUserId =
+            userId !== "anonymous" ? userId : `guest-${Date.now()}`;
 
           // Normalize content to TipTap JSON format
           const normalizedContent = normalizeNoteContent(content);

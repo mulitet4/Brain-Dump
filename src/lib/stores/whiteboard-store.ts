@@ -4,6 +4,9 @@ import {
   offlineDB,
   OfflineWhiteboard,
   OfflineWhiteboardItem,
+  getCurrentUserId,
+  isAuthenticated as checkIsAuthenticated,
+  isOnline as checkIsOnline,
 } from "@/lib/controllers/offline-db";
 import { toast } from "sonner";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
@@ -112,11 +115,7 @@ export const useWhiteboardStore = create<WhiteboardState>()(
         }
 
         try {
-          const userId =
-            typeof window !== "undefined"
-              ? sessionStorage.getItem("userId") ||
-                localStorage.getItem("userId")
-              : null;
+          const userId = getCurrentUserId();
 
           if (!userId) {
             throw new Error("User ID is required");
@@ -138,13 +137,11 @@ export const useWhiteboardStore = create<WhiteboardState>()(
           });
 
           // Check if user is authenticated for cloud sync
-          const guestId = localStorage.getItem("guestUserId");
-          const isAuthenticated =
-            userId && userId !== guestId && !userId.startsWith("guest-");
-          const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+          const isAuth = checkIsAuthenticated();
+          const isOnlineStatus = checkIsOnline();
 
           // Background cloud sync for authenticated users
-          if (isAuthenticated && isOnline) {
+          if (isAuth && isOnlineStatus) {
             set({ isSyncing: true });
 
             try {
@@ -236,11 +233,7 @@ export const useWhiteboardStore = create<WhiteboardState>()(
 
       createWhiteboard: async (title, notes, options) => {
         try {
-          const userId =
-            typeof window !== "undefined"
-              ? sessionStorage.getItem("userId") ||
-                localStorage.getItem("userId")
-              : null;
+          const userId = getCurrentUserId();
 
           if (!userId) {
             throw new Error("User ID is required");
@@ -551,13 +544,10 @@ export const useWhiteboardStore = create<WhiteboardState>()(
       },
 
       syncToCloud: async (whiteboard) => {
-        const guestId = localStorage.getItem("guestUserId");
-        const userId =
-          sessionStorage.getItem("userId") || localStorage.getItem("userId");
-        const isAuthenticated =
-          userId && userId !== guestId && !userId?.startsWith("guest-");
+        const isAuth = checkIsAuthenticated();
+        const isOnlineStatus = checkIsOnline();
 
-        if (!isAuthenticated || !navigator.onLine) {
+        if (!isAuth || !isOnlineStatus) {
           return false;
         }
 

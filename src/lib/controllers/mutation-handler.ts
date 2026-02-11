@@ -3,16 +3,26 @@
  *
  * Implements the standardized pattern for all write operations:
  * 1. Optimistic UI update
- * 2. Immediate server sync (if online)
- * 3. Cache invalidation on success
- * 4. Sync queue fallback (if offline)
- * 5. User feedback via toasts
+ * 2. Check authentication AND online status
+ * 3. If authenticated + online: immediate server sync
+ * 4. If guest mode or offline: queue for later sync
+ * 5. Cache invalidation on success
+ * 6. User feedback via toasts
  *
- * This ensures fast UX with reliable data sync across all modules.
+ * CRITICAL: This handler checks BOTH isAuthenticated() AND isOnline() before
+ * attempting server sync. This prevents 401 errors for guest users and ensures
+ * all guest data is properly queued for sync when they sign in.
+ *
+ * Last Updated: February 11, 2026 - Added authentication check to prevent
+ * guest users from triggering server API calls.
  */
 
 import { toast } from "sonner";
-import { offlineDB } from "./offline-db";
+import {
+  offlineDB,
+  isAuthenticated,
+  isOnline as checkIsOnline,
+} from "./offline-db";
 
 export type EntityType = "note" | "journal" | "dailyTasks" | "whiteboard";
 export type MutationAction = "create" | "update" | "delete";
@@ -89,11 +99,13 @@ export async function executeMutation<T>(
     // Continue anyway - this is just a UI update
   }
 
-  // STEP 2: CHECK NETWORK STATUS
-  const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+  // STEP 2: CHECK AUTHENTICATION AND NETWORK STATUS
+  const isAuth = isAuthenticated();
+  const isNetworkOnline = checkIsOnline();
 
-  if (isOnline) {
-    // ONLINE FLOW
+  // ONLY attempt server sync if user is authenticated AND online
+  if (isAuth && isNetworkOnline) {
+    // AUTHENTICATED + ONLINE FLOW
     try {
       // STEP 3: IMMEDIATE SERVER SYNC
       const result = await serverSync();
@@ -140,13 +152,20 @@ export async function executeMutation<T>(
       return { success: false, error: error as Error };
     }
   } else {
-    // OFFLINE FLOW
+    // OFFLINE OR GUEST MODE FLOW
     try {
-      // STEP 11: SAVE TO SYNC QUEUE
+      // STEP 11: SAVE TO SYNC QUEUE (will be processed when authenticated + online)
       await offlineDB.addToSyncQueue(action, entityType, entityId, data);
 
-      // STEP 12: OFFLINE FEEDBACK
-      toast.info(`Saved offline. Will sync when online.`);
+      // STEP 12: OFFLINE/GUEST MODE FEEDBACK
+      if (!isAuth) {
+        // Guest mode - silent save
+        console.log(`[Guest Mode] ${action} ${entityType} saved locally`);
+        // Don't show toast for guest mode to avoid spam
+      } else if (!isNetworkOnline) {
+        // Offline mode
+        toast.info(`Saved offline. Will sync when online.`);
+      }
 
       return { success: true, result: null };
     } catch (error) {

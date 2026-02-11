@@ -1,24 +1,16 @@
 import { create } from "zustand";
-import { offlineDB, OfflineDailyTaskItem } from "@/lib/controllers/offline-db";
+import {
+  offlineDB,
+  OfflineDailyTaskItem,
+  getCurrentUserId,
+  isAuthenticated,
+  isOnline,
+} from "@/lib/controllers/offline-db";
 import { useUnifiedSearchStore } from "./unified-search-store";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
 
 // Cache staleness threshold - 5 minutes
 const CACHE_STALE_THRESHOLD = 5 * 60 * 1000;
-
-/**
- * Get the current user ID from storage
- * Uses the same logic as other stores for consistency
- */
-function getCurrentUserId(): string {
-  if (typeof window === "undefined") return "server-side";
-  return (
-    sessionStorage.getItem("userId") ||
-    localStorage.getItem("userId") ||
-    localStorage.getItem("guestUserId") ||
-    "anonymous"
-  );
-}
 
 export interface DailyTask {
   id: string;
@@ -196,6 +188,8 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     if (!content.trim()) return;
 
     const taskDate = date || get().selectedDate;
+    const userId = getCurrentUserId();
+
     const newTask: DailyTask = {
       id: generateId(),
       content: content.trim(),
@@ -215,10 +209,25 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       action: "create",
       data: { tasks: tasksForDate, date: taskDate },
 
-      optimisticUpdate: () => {
+      optimisticUpdate: async () => {
+        // Update UI state immediately
         set((state) => ({
           tasks: [...state.tasks, newTask],
         }));
+
+        // Save to offline DB with updated tasks
+        await offlineDB.saveDailyTasks({
+          date: taskDate,
+          tasks: tasksForDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
       revertUpdate: () => {
@@ -241,7 +250,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       onSuccess: () => {
         refreshUnifiedSearch();
-        get().saveToOfflineStorage(taskDate);
       },
 
       showSuccessToast: false, // Don't spam on every add
@@ -585,6 +593,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
   /**
    * Sync current state to server
+   * ONLY syncs if user is authenticated and online
    */
   syncToServer: async (date?: string) => {
     const state = get();
@@ -593,8 +602,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     // Don't sync if already syncing
     if (state.isSyncing) return;
 
-    // Check if user is authenticated (we check via API response)
-    if (typeof window === "undefined") return;
+    // Skip server sync for guest users or when offline
+    if (!isAuthenticated() || !isOnline()) {
+      console.log("[Daily Tasks] Skipping server sync - guest mode or offline");
+      return;
+    }
 
     set({ isSyncing: true, syncError: null });
 
@@ -636,6 +648,8 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
   /**
    * Fetch daily tasks from server for a specific date
+   * ONLY fetches if user is authenticated and online
+   * Otherwise, uses offline data
    */
   fetchFromServer: async (date: string, forceRefresh = false) => {
     const state = get();
@@ -643,7 +657,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     // Don't fetch if already syncing
     if (state.isSyncing) return;
 
-    if (typeof window === "undefined") return;
+    // Skip server fetch for guest users or when offline - use offline data
+    if (!isAuthenticated() || !isOnline()) {
+      console.log("[Daily Tasks] Using offline data - guest mode or offline");
+      return;
+    }
 
     set({ isSyncing: true, syncError: null });
 

@@ -11,6 +11,61 @@ import type {
   generatePreview as generatePreviewFn,
 } from "@/lib/types/search";
 
+// ============================================
+// AUTH HELPERS (Centralized for consistency)
+// ============================================
+
+/**
+ * Get the current user ID from storage
+ * Checks session storage, local storage, and guest ID in that order
+ */
+export function getCurrentUserId(): string {
+  if (typeof window === "undefined") return "server-side";
+
+  const sessionUserId = sessionStorage.getItem("userId");
+  const localUserId = localStorage.getItem("userId");
+  const guestId = localStorage.getItem("guestUserId");
+
+  return sessionUserId || localUserId || guestId || "anonymous";
+}
+
+/**
+ * Check if the current user is authenticated (not a guest)
+ * Returns false for guest users and anonymous users
+ */
+export function isAuthenticated(): boolean {
+  if (typeof window === "undefined") return false;
+
+  const userId = getCurrentUserId();
+  const guestId = localStorage.getItem("guestUserId");
+
+  // Not authenticated if:
+  // - User ID is anonymous or server-side
+  // - User ID matches the guest ID
+  // - User ID starts with "guest-"
+  return (
+    userId !== "anonymous" &&
+    userId !== "server-side" &&
+    userId !== guestId &&
+    !userId.startsWith("guest-")
+  );
+}
+
+/**
+ * Check if the user is currently in guest mode
+ */
+export function isGuestMode(): boolean {
+  return !isAuthenticated();
+}
+
+/**
+ * Check if the browser is online
+ */
+export function isOnline(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return navigator.onLine;
+}
+
 // Helper to generate preview text from content
 function generatePreview(content: string, maxLength = 100): string {
   const stripped = content

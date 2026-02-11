@@ -15,18 +15,22 @@
 
 ## Data Architecture & Sync Philosophy
 
-- **Database is the single source of truth.** The PostgreSQL database (via Prisma) is always authoritative.
+- **Database is the single source of truth.** The PostgreSQL database (via Prisma) is always authoritative **for authenticated users**.
+- **Guest mode = offline mode.** Guest users (userId starts with "guest-") work entirely offline; data syncs when they sign in.
 - **Offline storage (IndexedDB/Dexie) is a parallel cache**, not a pipeline. It exists for:
   - Instant UI responsiveness while fetching from server
   - Offline fallback when network is unavailable
   - Optimistic updates before server confirmation
+  - **Full data storage for guest users**
 - **Data flow pattern:**
-  1. On load: Show cached data immediately → Fetch from server → Update cache with server data
-  2. On save: Update cache optimistically → Send to server → Confirm or rollback based on response
+  1. On load: Show cached data immediately → Fetch from server (if authenticated + online) → Update cache with server data
+  2. On save: Update cache optimistically → Send to server (if authenticated + online) → Confirm or rollback based on response
   3. On conflict: Server data wins, merge if possible
+  4. **Guest sign-in**: Transfer all guest data ownership → Sync to server → Remove guest ID
 - **Stores (`src/lib/stores/*.ts`)** manage UI state and coordinate between offline cache and server API
 - **Controllers (`src/lib/controllers/*.ts`)** handle direct database operations (server-side) and offline DB operations (client-side)
-- **Never treat offline DB as the primary data source** - always sync with server when online
+- **Never treat offline DB as the primary data source** - always sync with server when online **and authenticated**
+- **Always check `isAuthenticated()` before server API calls** - skip for guest users
 
 ## Unified Data Model
 
@@ -52,3 +56,5 @@
 - Start prompts by stating a **high-level goal or outcome**, then break tasks into stepwise instructions to guide structured coding.
 - Prompt Copilot to generate **type-safe interfaces, prop types, and tests** along with new functions or components to enhance code robustness.
 - Review Copilot suggestions carefully for security, correctness, readability, and maintainability before acceptance.
+
+IMPORTANT: Do not summarize, or write new documentation unless explicitly asked. Rewrite existing documentation only on your own volition, and create ONLY when asked.
