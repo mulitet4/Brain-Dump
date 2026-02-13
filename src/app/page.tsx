@@ -17,7 +17,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { motion } from "framer-motion";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 import { useUnifiedSearchStore } from "@/lib/stores/unified-search-store";
-import { OfflineNote } from "@/lib/controllers/offline-db";
+import { OfflineNote, isGuestMode } from "@/lib/controllers/offline-db";
 import { SearchableItem } from "@/lib/types/search";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LayoutGrid, Mic, ListTodo, BookOpen } from "lucide-react";
@@ -587,6 +587,34 @@ function HomePageContent() {
             />
           )}
         </div>
+
+        {/* Footer */}
+        <footer className="py-6 px-6 text-center space-y-2 mt-4">
+          {isGuestMode() && (
+            <p className="text-xs font-medium text-muted-foreground ">
+              Guest Mode. All your changes saved locally.{" "}
+              <a
+                href="/signin"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-muted-foreground hover:text-primary transition-colors underline underline-offset-4"
+              >
+                Sign In
+              </a>
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Built by{" "}
+            <a
+              href="https://aaryanbuilds.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-muted-foreground hover:text-primary transition-colors underline underline-offset-4"
+            >
+              aaryanbuilds.com
+            </a>
+          </p>
+        </footer>
       </div>
 
       {/* Dialogs */}
