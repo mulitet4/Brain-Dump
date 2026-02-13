@@ -8,6 +8,7 @@ import {
 } from "@/lib/controllers/offline-db";
 import { useUnifiedSearchStore } from "./unified-search-store";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
+import { toast } from "sonner";
 
 // Cache staleness threshold - 5 minutes
 const CACHE_STALE_THRESHOLD = 5 * 60 * 1000;
@@ -505,6 +506,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     if (incompleteTasks.length === 0) return 0;
 
+    // Track which dates we're removing tasks from (for offline storage updates)
+    const sourceDates = Array.from(
+      new Set(incompleteTasks.map((task) => task.date)),
+    );
+
     // Create new tasks with the target date (keep original content, reset IDs)
     const movedTasks: DailyTask[] = incompleteTasks.map((task) => ({
       ...task,
@@ -524,12 +530,25 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       ],
     }));
 
-    // Save to offline storage and trigger immediate sync
+    // CRITICAL: Update offline storage for ALL affected dates
+    // 1. Update source dates (remove moved tasks from past dates)
+    for (const sourceDate of sourceDates) {
+      await get().saveToOfflineStorage(sourceDate);
+      // Also sync to server to ensure consistency
+      await get().syncToServer(sourceDate);
+    }
+
+    // 2. Update target date (add moved tasks)
     await get().saveToOfflineStorage(toDate);
     await get().syncToServer(toDate);
 
-    // Refresh unified search cache
+    // Refresh unified search cache to reflect changes
     refreshUnifiedSearch();
+
+    // User feedback
+    toast.success(
+      `Moved ${movedTasks.length} incomplete task${movedTasks.length !== 1 ? "s" : ""} to today`,
+    );
 
     return movedTasks.length;
   },

@@ -100,8 +100,8 @@ function JournalPageContent() {
     editorProps: {
       attributes: {
         class: cn(
-          "prose prose-sm lg:prose-base min-h-[60vh] p-4 focus:outline-none",
-          "w-full rounded-xl bg-muted/20",
+          "prose prose-sm lg:prose-base min-h-[60vh] focus:outline-none",
+          "w-full",
           "[&>p]:leading-relaxed [&>p]:mb-2",
           "[&>h1]:text-xl [&>h1]:font-semibold [&>h1]:mb-3",
           "[&>h2]:text-lg [&>h2]:font-medium [&>h2]:mb-2",
@@ -178,7 +178,11 @@ function JournalPageContent() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     date.setDate(date.getDate() + 1);
-    if (date <= today) setCurrentDate(date.toISOString().split("T")[0]);
+    const nextDate = new Date(date);
+    nextDate.setHours(0, 0, 0, 0);
+    if (nextDate <= today) {
+      setCurrentDate(date.toISOString().split("T")[0]);
+    }
   };
 
   const isToday = currentDate === new Date().toISOString().split("T")[0];
@@ -270,18 +274,21 @@ function JournalPageContent() {
                 "w-9 h-9 rounded-full flex items-center justify-center text-lg transition-all bg-transparent",
                 mood === m.value ? "scale-125" : "opacity-40 hover:opacity-70",
               )}
+              aria-label={`Mood ${m.value}`}
             >
               {m.emoji}
             </button>
           ))}
         </div>
 
-        {/* Journal TipTap Editor */}
-        <div className={cn("rounded-xl bg-muted/20", editorFontClass)}>
-          <EditorContent
-            editor={editor}
-            className="min-h-[60vh] prose prose-sm lg:prose-base max-w-none"
-          />
+        {/* Journal TipTap Editor - Card Style */}
+        <div className="card-style">
+          <div className={cn("p-4", editorFontClass)}>
+            <EditorContent
+              editor={editor}
+              className="min-h-[60vh] prose prose-sm lg:prose-base max-w-none [&_.ProseMirror]:outline-none"
+            />
+          </div>
         </div>
       </div>
     </motion.div>

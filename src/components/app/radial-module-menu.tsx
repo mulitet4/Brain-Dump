@@ -160,7 +160,7 @@ export function RadialModuleMenu() {
                       onClick={toggleExpanded}
                       className="whitespace-nowrap font-editor-serif relative z-10 !rounded-4xl"
                     >
-                      <div className="px-4 text-xl instrument-serif-regular py-1">
+                      <div className="px-4 text-base instrument-serif-regular py-1">
                         {"What's on your mind?"}
                       </div>
                     </ElegantButton>

@@ -69,6 +69,28 @@ export default function RootLayout({
               const systemTheme = getSystemTheme()
               const resolvedTheme = userTheme === 'system' ? systemTheme : userTheme
               setTheme(resolvedTheme)
+
+              // Font initialization
+              const getStoredFont = () => {
+                try {
+                  const item = window.localStorage.getItem('brain-dump-preferences')
+                  return item ? JSON.parse(item) : null
+                } catch {
+                  return null
+                }
+              }
+              const fontStacks = {
+                system: 'var(--font-geist-mono), ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
+                serif: 'Georgia, Cambria, "Times New Roman", Times, serif',
+                sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+                mono: '"SF Mono", "Fira Code", Monaco, Inconsolata, "Roboto Mono", monospace',
+                geist: 'var(--font-geist-mono), "Geist Mono", "SF Mono", ui-monospace, monospace'
+              }
+              const storedFont = getStoredFont()
+              const userFont = storedFont?.state?.generalFont || 'system'
+              const fontStack = fontStacks[userFont] || fontStacks.system
+              document.documentElement.style.setProperty('--font-general', fontStack)
+              document.documentElement.setAttribute('data-font', userFont)
             })();
           `,
           }}

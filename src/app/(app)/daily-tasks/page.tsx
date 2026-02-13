@@ -252,6 +252,9 @@ function DailyTasksPageContent() {
     [tasks, selectedDate],
   );
 
+  // Only allow moving tasks to today or future dates (prevent moving to past)
+  const canMoveTasksHere = selectedDate >= getTodayDateString();
+
   const handleMoveIncompleteTasks = useCallback(async () => {
     setIsMovingTasks(true);
     try {
@@ -379,7 +382,7 @@ function DailyTasksPageContent() {
                   <p className="text-sm text-muted-foreground/50 mb-4">
                     No tasks for {formatDateDisplay(selectedDate).toLowerCase()}
                   </p>
-                  {incompleteFromPreviousDates > 0 && (
+                  {incompleteFromPreviousDates > 0 && canMoveTasksHere && (
                     <ElegantButton
                       onClick={handleMoveIncompleteTasks}
                       disabled={isMovingTasks}
