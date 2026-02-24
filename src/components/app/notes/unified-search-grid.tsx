@@ -56,6 +56,9 @@ interface UnifiedSearchGridProps {
   onNoteClick: (note: NoteWithTags) => void;
   onToggleSelection: (noteId: string) => void;
   onDeleteNote: (noteId: string) => void;
+  onDeleteWhiteboard?: (whiteboardId: string) => void;
+  onDeleteJournal?: (date: string) => void;
+  onDeleteTask?: (date: string) => void;
   onMergeNotes: () => void;
   onBatchDelete: () => void;
   onClearSelection: () => void;
@@ -126,6 +129,9 @@ export function UnifiedSearchGrid({
   onNoteClick,
   onToggleSelection,
   onDeleteNote,
+  onDeleteWhiteboard,
+  onDeleteJournal,
+  onDeleteTask,
   onMergeNotes,
   onBatchDelete,
   onClearSelection,
@@ -344,14 +350,17 @@ export function UnifiedSearchGrid({
             </ContextMenuItem>
 
             {isNote && (
+              <ContextMenuItem asChild>
+                <CalendarEventButton
+                  noteId={item.id}
+                  noteContent={item.content}
+                  className="w-full justify-start"
+                />
+              </ContextMenuItem>
+            )}
+
+            {isNote && (
               <>
-                <ContextMenuItem asChild>
-                  <CalendarEventButton
-                    noteId={item.id}
-                    noteContent={item.content}
-                    className="w-full justify-start"
-                  />
-                </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onClick={() => onToggleSelection(item.id)}>
                   {selectedNotes.includes(item.id) ? (
@@ -366,16 +375,27 @@ export function UnifiedSearchGrid({
                     </>
                   )}
                 </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  onClick={() => onDeleteNote(item.id)}
-                  className="text-red-500"
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete
-                </ContextMenuItem>
               </>
             )}
+
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              onClick={() => {
+                if (isNote) {
+                  onDeleteNote(item.id);
+                } else if (isWhiteboard && onDeleteWhiteboard) {
+                  onDeleteWhiteboard(item.id);
+                } else if (isJournal && onDeleteJournal) {
+                  onDeleteJournal((item as JournalSearchItem).date);
+                } else if (isTodo && onDeleteTask) {
+                  onDeleteTask((item as TodoSearchItem).date);
+                }
+              }}
+              className="text-red-500"
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              Delete
+            </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
       </motion.div>

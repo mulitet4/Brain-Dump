@@ -1,277 +1,221 @@
-import {
-  offlineDB,
-  OfflineWhiteboard,
-  OfflineWhiteboardItem,
-} from "./offline-db";
-
 /**
- * Whiteboard controller for managing whiteboards locally and syncing with cloud
+ * Whiteboard Controller
+ *
+ * Server-side Prisma operations for whiteboards.
+ * Used by API routes - all database logic should be here.
  */
 
-export interface WhiteboardNote {
+import prisma from "@/lib/controllers/prisma";
+
+/**
+ * Whiteboard item interface for create/update operations
+ */
+export interface WhiteboardItemInput {
   id: string;
-  content: string;
+  type: string;
   x: number;
   y: number;
   width: number;
   height: number;
   zIndex: number;
+  rotation?: number;
+  content: string;
+  style?: any;
 }
 
 /**
- * Convert whiteboard notes to offline items format
+ * Get all whiteboards for a user
  */
-function notesToItems(
-  notes: WhiteboardNote[],
-  whiteboardId: string
-): OfflineWhiteboardItem[] {
-  return notes.map((note) => ({
-    id: note.id,
-    whiteboardId,
-    type: "note" as const,
-    x: note.x,
-    y: note.y,
-    width: note.width,
-    height: note.height,
-    zIndex: note.zIndex,
-    rotation: 0,
-    content: note.content,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  }));
+export async function getWhiteboards(userId: string, includeArchived = false) {
+  return prisma.whiteboard.findMany({
+    where: {
+      userId,
+      ...(includeArchived ? {} : { isArchived: false }),
+    },
+    include: {
+      whiteboardItems: true,
+    },
+    orderBy: {
+      updatedAt: "desc",
+    },
+  });
 }
 
 /**
- * Convert offline items to whiteboard notes format
+ * Get a single whiteboard by ID
  */
-function itemsToNotes(items: OfflineWhiteboardItem[]): WhiteboardNote[] {
-  return items
-    .filter((item) => item.type === "note")
-    .map((item) => ({
-      id: item.id,
-      content: item.content,
-      x: item.x,
-      y: item.y,
-      width: item.width,
-      height: item.height,
-      zIndex: item.zIndex,
-    }));
+export async function getWhiteboard(whiteboardId: string, userId: string) {
+  const whiteboard = await prisma.whiteboard.findUnique({
+    where: { id: whiteboardId },
+    include: {
+      whiteboardItems: true,
+    },
+  });
+
+  if (!whiteboard || whiteboard.userId !== userId) {
+    return null;
+  }
+
+  return whiteboard;
 }
 
 /**
- * Save whiteboard locally (offline-first)
+ * Create a new whiteboard
  */
-export async function saveWhiteboardLocally(
-  title: string,
-  notes: WhiteboardNote[],
+export async function createWhiteboard(
   userId: string,
+  title: string,
+  items: WhiteboardItemInput[] = [],
   options?: {
     id?: string;
     tags?: string[];
     canvasOffsetX?: number;
     canvasOffsetY?: number;
-  }
-): Promise<OfflineWhiteboard> {
-  const whiteboardId = options?.id || `whiteboard-${Date.now()}`;
-  const items = notesToItems(notes, whiteboardId);
-
-  // Check if whiteboard exists
-  const existing = await offlineDB.getWhiteboard(whiteboardId);
-
-  if (existing) {
-    // Update existing whiteboard
-    await offlineDB.updateWhiteboard(whiteboardId, {
+  },
+) {
+  return prisma.whiteboard.create({
+    data: {
+      id: options?.id || undefined,
       title,
-      items,
-      tags: options?.tags,
-      canvasOffsetX: options?.canvasOffsetX,
-      canvasOffsetY: options?.canvasOffsetY,
-    });
-    const updated = await offlineDB.getWhiteboard(whiteboardId);
-    return updated!;
-  } else {
-    // Create new whiteboard
-    return await offlineDB.createWhiteboard(title, items, userId, {
+      userId,
       tags: options?.tags || [],
       canvasOffsetX: options?.canvasOffsetX || 0,
       canvasOffsetY: options?.canvasOffsetY || 0,
-    });
-  }
+      whiteboardItems: {
+        create: items.map((item) => ({
+          id: item.id,
+          type: item.type,
+          x: item.x,
+          y: item.y,
+          width: item.width,
+          height: item.height,
+          zIndex: item.zIndex,
+          rotation: item.rotation || 0,
+          content: item.content,
+          style: item.style,
+        })),
+      },
+    },
+    include: {
+      whiteboardItems: true,
+    },
+  });
 }
 
 /**
- * Get all whiteboards for a user (from local storage)
+ * Update an existing whiteboard
  */
-export async function getLocalWhiteboards(
+export async function updateWhiteboard(
+  whiteboardId: string,
   userId: string,
-  includeArchived = false
-): Promise<OfflineWhiteboard[]> {
-  return await offlineDB.getWhiteboards(userId, false, includeArchived);
-}
+  updates: {
+    title?: string;
+    tags?: string[];
+    items?: WhiteboardItemInput[];
+    canvasOffsetX?: number;
+    canvasOffsetY?: number;
+  },
+) {
+  // Verify ownership
+  const existing = await prisma.whiteboard.findUnique({
+    where: { id: whiteboardId },
+  });
 
-/**
- * Get a single whiteboard by ID (from local storage)
- */
-export async function getLocalWhiteboard(
-  id: string
-): Promise<OfflineWhiteboard | undefined> {
-  return await offlineDB.getWhiteboard(id);
-}
+  if (!existing) {
+    return null;
+  }
 
-/**
- * Delete whiteboard locally
- */
-export async function deleteLocalWhiteboard(id: string): Promise<void> {
-  await offlineDB.deleteWhiteboard(id);
-}
+  if (existing.userId !== userId) {
+    throw new Error("Forbidden");
+  }
 
-/**
- * Sync whiteboard to cloud via API (requires authentication)
- */
-export async function syncWhiteboardToCloud(
-  whiteboard: OfflineWhiteboard
-): Promise<{ success: boolean; cloudId?: string; error?: string }> {
-  try {
-    const response = await fetch("/api/whiteboards/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: whiteboard.id,
-        title: whiteboard.title,
-        tags: whiteboard.tags,
-        gridEnabled: whiteboard.gridEnabled,
-        canvasOffsetX: whiteboard.canvasOffsetX,
-        canvasOffsetY: whiteboard.canvasOffsetY,
-        isArchived: whiteboard.isArchived,
-        items: whiteboard.items,
-      }),
+  // Build update data
+  const updateData: any = {};
+  if (updates.title !== undefined) updateData.title = updates.title;
+  if (updates.tags !== undefined) updateData.tags = updates.tags;
+  if (updates.canvasOffsetX !== undefined)
+    updateData.canvasOffsetX = updates.canvasOffsetX;
+  if (updates.canvasOffsetY !== undefined)
+    updateData.canvasOffsetY = updates.canvasOffsetY;
+
+  // If items are provided, delete old items and create new ones
+  if (updates.items !== undefined) {
+    await prisma.whiteboardItem.deleteMany({
+      where: { whiteboardId },
     });
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || "Failed to sync whiteboard");
-    }
-
-    const result = await response.json();
-
-    // Update local sync status
-    await offlineDB.whiteboards.update(whiteboard.id, {
-      syncStatus: "synced",
-      lastSyncedAt: new Date(),
-    });
-
-    return { success: true, cloudId: result.id };
-  } catch (error) {
-    console.error("Failed to sync whiteboard to cloud:", error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
+    updateData.whiteboardItems = {
+      create: updates.items.map((item) => ({
+        id: item.id,
+        type: item.type,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        zIndex: item.zIndex,
+        rotation: item.rotation || 0,
+        content: item.content,
+        style: item.style,
+      })),
     };
   }
+
+  return prisma.whiteboard.update({
+    where: { id: whiteboardId },
+    data: updateData,
+    include: {
+      whiteboardItems: true,
+    },
+  });
 }
 
 /**
- * Fetch whiteboards from cloud and merge with local
+ * Delete a whiteboard
  */
-export async function fetchCloudWhiteboards(
-  userId: string
-): Promise<OfflineWhiteboard[]> {
-  try {
-    const response = await fetch("/api/whiteboards");
+export async function deleteWhiteboard(whiteboardId: string, userId: string) {
+  // Verify ownership
+  const existing = await prisma.whiteboard.findUnique({
+    where: { id: whiteboardId },
+  });
 
-    if (!response.ok) {
-      throw new Error("Failed to fetch whiteboards");
-    }
-
-    const cloudWhiteboards = await response.json();
-
-    // Convert and save to local storage
-    for (const cloud of cloudWhiteboards) {
-      const localWhiteboard: Omit<OfflineWhiteboard, "id"> & { id: string } = {
-        id: cloud.id,
-        title: cloud.title,
-        thumbnail: cloud.thumbnail || undefined,
-        userId: cloud.userId,
-        tags: cloud.tags || [],
-        source: cloud.source as "web" | "mobile" | "api",
-        isArchived: cloud.isArchived || false,
-        gridEnabled: cloud.gridEnabled ?? true,
-        canvasOffsetX: cloud.canvasOffsetX || 0,
-        canvasOffsetY: cloud.canvasOffsetY || 0,
-        items: (cloud.items || []).map((item: Record<string, unknown>) => ({
-          id: item.id as string,
-          whiteboardId: item.whiteboardId as string,
-          type: item.type as OfflineWhiteboardItem["type"],
-          x: item.x as number,
-          y: item.y as number,
-          width: item.width as number,
-          height: item.height as number,
-          zIndex: item.zIndex as number,
-          rotation: (item.rotation as number) || 0,
-          content: item.content as string,
-          style: item.style as Record<string, unknown> | undefined,
-          createdAt: new Date(item.createdAt as string),
-          updatedAt: new Date(item.updatedAt as string),
-        })),
-        createdAt: new Date(cloud.createdAt),
-        updatedAt: new Date(cloud.updatedAt),
-        syncStatus: "synced",
-        lastSyncedAt: new Date(),
-      };
-
-      // Check if exists locally
-      const existing = await offlineDB.getWhiteboard(cloud.id);
-      if (existing) {
-        // Only update if cloud is newer
-        if (new Date(cloud.updatedAt) > existing.updatedAt) {
-          await offlineDB.whiteboards.put(localWhiteboard);
-        }
-      } else {
-        await offlineDB.whiteboards.add(localWhiteboard);
-      }
-    }
-
-    return await offlineDB.getWhiteboards(userId, false, false);
-  } catch (error) {
-    console.error("Failed to fetch cloud whiteboards:", error);
-    // Return local whiteboards on error
-    return await offlineDB.getWhiteboards(userId, false, false);
-  }
-}
-
-/**
- * Sync all pending whiteboards to cloud
- */
-export async function syncPendingWhiteboards(userId: string): Promise<{
-  synced: number;
-  failed: number;
-}> {
-  const pendingWhiteboards = await offlineDB.whiteboards
-    .where("syncStatus")
-    .equals("pending")
-    .and((w) => w.userId === userId)
-    .toArray();
-
-  let synced = 0;
-  let failed = 0;
-
-  for (const whiteboard of pendingWhiteboards) {
-    const result = await syncWhiteboardToCloud(whiteboard);
-    if (result.success) {
-      synced++;
-    } else {
-      failed++;
-    }
+  if (!existing) {
+    return null;
   }
 
-  return { synced, failed };
+  if (existing.userId !== userId) {
+    throw new Error("Forbidden");
+  }
+
+  // Delete whiteboard (items will cascade)
+  await prisma.whiteboard.delete({
+    where: { id: whiteboardId },
+  });
+
+  return { success: true };
 }
 
 /**
- * Convert whiteboard to notes format for export
+ * Archive a whiteboard (soft delete)
  */
-export function whiteboardToNotes(
-  whiteboard: OfflineWhiteboard
-): WhiteboardNote[] {
-  return itemsToNotes(whiteboard.items);
+export async function archiveWhiteboard(whiteboardId: string, userId: string) {
+  // Verify ownership
+  const existing = await prisma.whiteboard.findUnique({
+    where: { id: whiteboardId },
+  });
+
+  if (!existing) {
+    return null;
+  }
+
+  if (existing.userId !== userId) {
+    throw new Error("Forbidden");
+  }
+
+  return prisma.whiteboard.update({
+    where: { id: whiteboardId },
+    data: { isArchived: true },
+    include: {
+      whiteboardItems: true,
+    },
+  });
 }

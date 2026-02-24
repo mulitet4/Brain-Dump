@@ -38,6 +38,7 @@ interface DailyTasksState {
   updateTask: (id: string, content: string) => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
+  deleteTasksForDate: (date: string) => Promise<void>;
   clearCompletedTasks: (date?: string) => Promise<void>;
   moveIncompleteTasks: (toDate: string) => Promise<number>;
 
@@ -199,10 +200,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       date: taskDate,
     };
 
-    const tasksForDate = [
-      ...get().tasks.filter((t) => t.date === taskDate),
-      newTask,
-    ];
+    // Get tasks before adding the new one (for revert)
+    const previousTasksForDate = get().tasks.filter((t) => t.date === taskDate);
+    const tasksForDate = [...previousTasksForDate, newTask];
 
     await executeMutation({
       entityType: "dailyTasks",
@@ -231,10 +231,24 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         });
       },
 
-      revertUpdate: () => {
+      revertUpdate: async () => {
+        // Revert store state
         set((state) => ({
           tasks: state.tasks.filter((t) => t.id !== newTask.id),
         }));
+        // Restore previous tasks in Dexie
+        await offlineDB.saveDailyTasks({
+          date: taskDate,
+          tasks: previousTasksForDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
       serverSync: async () => {
@@ -263,6 +277,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     if (!task) return;
 
     const previousContent = task.content;
+    const userId = getCurrentUserId();
     const tasksForDate = get()
       .tasks.filter((t) => t.date === task.date)
       .map((t) => (t.id === id ? { ...t, content: content.trim() } : t));
@@ -273,20 +288,53 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       action: "update",
       data: { tasks: tasksForDate, date: task.date },
 
-      optimisticUpdate: () => {
+      optimisticUpdate: async () => {
+        // Update UI state immediately
         set((state) => ({
           tasks: state.tasks.map((t) =>
             t.id === id ? { ...t, content: content.trim() } : t,
           ),
         }));
+
+        // Save to Dexie immediately for offline persistence
+        await offlineDB.saveDailyTasks({
+          date: task.date,
+          tasks: tasksForDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
-      revertUpdate: () => {
+      revertUpdate: async () => {
+        const revertedTasks = get()
+          .tasks.filter((t) => t.date === task.date)
+          .map((t) => (t.id === id ? { ...t, content: previousContent } : t));
+
         set((state) => ({
           tasks: state.tasks.map((t) =>
             t.id === id ? { ...t, content: previousContent } : t,
           ),
         }));
+
+        // Restore in Dexie
+        await offlineDB.saveDailyTasks({
+          date: task.date,
+          tasks: revertedTasks.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
       serverSync: async () => {
@@ -303,7 +351,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       onSuccess: () => {
         refreshUnifiedSearch();
-        get().saveToOfflineStorage(task.date);
       },
 
       showSuccessToast: false,
@@ -317,6 +364,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     const previousCompleted = task.completed;
     const previousCompletedAt = task.completedAt;
+    const userId = getCurrentUserId();
 
     const tasksForDate = get()
       .tasks.filter((t) => t.date === task.date)
@@ -336,7 +384,8 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       action: "update",
       data: { tasks: tasksForDate, date: task.date },
 
-      optimisticUpdate: () => {
+      optimisticUpdate: async () => {
+        // Update UI state immediately
         set((state) => ({
           tasks: state.tasks.map((t) =>
             t.id === id
@@ -348,9 +397,35 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
               : t,
           ),
         }));
+
+        // Save to Dexie immediately for offline persistence
+        await offlineDB.saveDailyTasks({
+          date: task.date,
+          tasks: tasksForDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
-      revertUpdate: () => {
+      revertUpdate: async () => {
+        const revertedTasks = get()
+          .tasks.filter((t) => t.date === task.date)
+          .map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  completed: previousCompleted,
+                  completedAt: previousCompletedAt,
+                }
+              : t,
+          );
+
         set((state) => ({
           tasks: state.tasks.map((t) =>
             t.id === id
@@ -362,6 +437,20 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
               : t,
           ),
         }));
+
+        // Restore in Dexie
+        await offlineDB.saveDailyTasks({
+          date: task.date,
+          tasks: revertedTasks.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
       serverSync: async () => {
@@ -378,7 +467,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       onSuccess: () => {
         refreshUnifiedSearch();
-        get().saveToOfflineStorage(task.date);
       },
 
       showSuccessToast: false,
@@ -390,6 +478,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     const task = get().tasks.find((t) => t.id === id);
     if (!task) return;
 
+    const userId = getCurrentUserId();
     const tasksForDate = get().tasks.filter(
       (t) => t.date === task.date && t.id !== id,
     );
@@ -400,18 +489,53 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       action: "delete",
       data: { taskId: id, date: task.date },
 
-      optimisticUpdate: () => {
+      optimisticUpdate: async () => {
+        // Update UI state immediately
         set((state) => ({
           tasks: state.tasks.filter((t) => t.id !== id),
         }));
+
+        // Save to Dexie immediately for offline persistence
+        await offlineDB.saveDailyTasks({
+          date: task.date,
+          tasks: tasksForDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
-      revertUpdate: () => {
+      revertUpdate: async () => {
+        const allTasksWithReverted = [...get().tasks, task].sort(
+          (a, b) => a.createdAt - b.createdAt,
+        );
+
         set((state) => ({
           tasks: [...state.tasks, task].sort(
             (a, b) => a.createdAt - b.createdAt,
           ),
         }));
+
+        // Restore in Dexie
+        await offlineDB.saveDailyTasks({
+          date: task.date,
+          tasks: allTasksWithReverted
+            .filter((t) => t.date === task.date)
+            .map((t) => ({
+              id: t.id,
+              content: t.content,
+              completed: t.completed,
+              createdAt: t.createdAt,
+              completedAt: t.completedAt,
+            })),
+          categories: [],
+          userId,
+        });
       },
 
       serverSync: async () => {
@@ -428,7 +552,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       onSuccess: () => {
         refreshUnifiedSearch();
-        get().saveToOfflineStorage(task.date);
       },
 
       showSuccessToast: false,
@@ -436,8 +559,79 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     });
   },
 
+  /**
+   * Delete all tasks for a specific date
+   * Used by unified search to delete all tasks for a day without needing tasks pre-loaded
+   */
+  deleteTasksForDate: async (date: string) => {
+    const userId = getCurrentUserId();
+    const tasksForDate = get().tasks.filter((t) => t.date === date);
+
+    await executeMutation({
+      entityType: "dailyTasks",
+      entityId: date,
+      action: "delete",
+      data: { date, deleteAll: true },
+
+      optimisticUpdate: async () => {
+        // Update UI state immediately - remove all tasks for this date
+        set((state) => ({
+          tasks: state.tasks.filter((t) => t.date !== date),
+        }));
+
+        // Delete from Dexie immediately for offline persistence
+        await offlineDB.deleteDailyTasks(userId, date);
+      },
+
+      revertUpdate: async () => {
+        // Restore tasks in state
+        set((state) => ({
+          tasks: [...state.tasks, ...tasksForDate].sort(
+            (a, b) => a.createdAt - b.createdAt,
+          ),
+        }));
+
+        // Restore in Dexie if we had tasks
+        if (tasksForDate.length > 0) {
+          await offlineDB.saveDailyTasks({
+            date,
+            tasks: tasksForDate.map((t) => ({
+              id: t.id,
+              content: t.content,
+              completed: t.completed,
+              createdAt: t.createdAt,
+              completedAt: t.completedAt,
+            })),
+            categories: [],
+            userId,
+          });
+        }
+      },
+
+      serverSync: async () => {
+        const response = await fetch("/api/daily-tasks", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ date, deleteAll: true }),
+        });
+        if (!response.ok) throw new Error("Failed to delete tasks for date");
+        return response.json();
+      },
+
+      cacheKeys: [date],
+
+      onSuccess: () => {
+        refreshUnifiedSearch();
+      },
+
+      successMessage: "Daily tasks deleted",
+      errorMessage: "Failed to delete daily tasks",
+    });
+  },
+
   clearCompletedTasks: async (date?: string) => {
     const targetDate = date || get().selectedDate;
+    const userId = getCurrentUserId();
     const completedTasks = get().tasks.filter(
       (task) => task.completed && task.date === targetDate,
     );
@@ -454,20 +648,55 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       action: "update",
       data: { tasks: tasksForDate, date: targetDate },
 
-      optimisticUpdate: () => {
+      optimisticUpdate: async () => {
+        // Update UI state immediately
         set((state) => ({
           tasks: state.tasks.filter(
             (task) => !(task.completed && task.date === targetDate),
           ),
         }));
+
+        // Save to Dexie immediately for offline persistence
+        await offlineDB.saveDailyTasks({
+          date: targetDate,
+          tasks: tasksForDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+          })),
+          categories: [],
+          userId,
+        });
       },
 
-      revertUpdate: () => {
+      revertUpdate: async () => {
+        const allTasksWithCompleted = [...get().tasks, ...completedTasks].sort(
+          (a, b) => a.createdAt - b.createdAt,
+        );
+
         set((state) => ({
           tasks: [...state.tasks, ...completedTasks].sort(
             (a, b) => a.createdAt - b.createdAt,
           ),
         }));
+
+        // Restore in Dexie
+        await offlineDB.saveDailyTasks({
+          date: targetDate,
+          tasks: allTasksWithCompleted
+            .filter((t) => t.date === targetDate)
+            .map((t) => ({
+              id: t.id,
+              content: t.content,
+              completed: t.completed,
+              createdAt: t.createdAt,
+              completedAt: t.completedAt,
+            })),
+          categories: [],
+          userId,
+        });
       },
 
       serverSync: async () => {
@@ -484,7 +713,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       onSuccess: () => {
         refreshUnifiedSearch();
-        get().saveToOfflineStorage(targetDate);
       },
 
       successMessage: `Cleared ${completedTasks.length} completed task${completedTasks.length !== 1 ? "s" : ""}`,

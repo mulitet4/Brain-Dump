@@ -27,11 +27,7 @@
  */
 
 import { toast } from "sonner";
-import {
-  offlineDB,
-  isAuthenticated,
-  isOnline as checkIsOnline,
-} from "./offline-db";
+import { offlineDB, isAuthenticated, isOnline } from "./offline-db";
 
 export type EntityType = "note" | "journal" | "dailyTasks" | "whiteboard";
 export type MutationAction = "create" | "update" | "delete";
@@ -111,7 +107,7 @@ export async function executeMutation<T>(
 
   // STEP 2: CHECK AUTHENTICATION AND NETWORK STATUS
   const isAuth = isAuthenticated();
-  const isNetworkOnline = checkIsOnline();
+  const isNetworkOnline = isOnline();
 
   // ONLY attempt server sync if user is authenticated AND online
   if (isAuth && isNetworkOnline) {

@@ -184,7 +184,8 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
       action: existingEntry ? "update" : "create",
       data: { date, content, mood, tags },
 
-      optimisticUpdate: () => {
+      optimisticUpdate: async () => {
+        // Update UI state immediately
         if (existingEntry) {
           set((state) => ({
             entries: state.entries.map((e) => (e.date === date ? newEntry : e)),
@@ -196,19 +197,40 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
             ),
           }));
         }
+
+        // Save to Dexie immediately for offline persistence
+        await offlineDB.saveJournalEntry({
+          id: newEntry.id,
+          date: newEntry.date,
+          content: newEntry.content,
+          mood: newEntry.mood,
+          tags: newEntry.tags,
+          userId,
+        });
       },
 
-      revertUpdate: () => {
+      revertUpdate: async () => {
         if (existingEntry) {
           set((state) => ({
             entries: state.entries.map((e) =>
               e.date === date ? existingEntry : e,
             ),
           }));
+          // Restore in Dexie
+          await offlineDB.saveJournalEntry({
+            id: existingEntry.id,
+            date: existingEntry.date,
+            content: existingEntry.content,
+            mood: existingEntry.mood,
+            tags: existingEntry.tags,
+            userId,
+          });
         } else {
           set((state) => ({
             entries: state.entries.filter((e) => e.date !== date),
           }));
+          // Remove from Dexie
+          await offlineDB.deleteJournalEntry(userId, date);
         }
       },
 
@@ -265,8 +287,7 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
 
   deleteEntry: async (date: string) => {
     const existingEntry = get().entries.find((e) => e.date === date);
-    if (!existingEntry) return;
-
+    // Don't return early if entry not found in store - it might exist in DB but store isn't initialized
     const userId = getCurrentUserId();
 
     await executeMutation({
@@ -275,28 +296,37 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
       action: "delete",
       data: { date },
 
-      optimisticUpdate: () => {
-        set((state) => ({
-          entries: state.entries.filter((e) => e.date !== date),
-        }));
+      optimisticUpdate: async () => {
+        // Update UI state immediately (if entry exists in store)
+        if (existingEntry) {
+          set((state) => ({
+            entries: state.entries.filter((e) => e.date !== date),
+          }));
+        }
+
+        // Delete from Dexie immediately for offline persistence
+        await offlineDB.deleteJournalEntry(userId, date);
       },
 
-      revertUpdate: () => {
-        set((state) => ({
-          entries: [...state.entries, existingEntry].sort((a, b) =>
-            b.date.localeCompare(a.date),
-          ),
-        }));
+      revertUpdate: async () => {
+        // Only revert if we had an existing entry
+        if (existingEntry) {
+          set((state) => ({
+            entries: [...state.entries, existingEntry].sort((a, b) =>
+              b.date.localeCompare(a.date),
+            ),
+          }));
 
-        // Restore in offline storage
-        offlineDB.saveJournalEntry({
-          id: existingEntry.id,
-          date: existingEntry.date,
-          content: existingEntry.content,
-          mood: existingEntry.mood,
-          tags: existingEntry.tags,
-          userId,
-        });
+          // Restore in offline storage
+          await offlineDB.saveJournalEntry({
+            id: existingEntry.id,
+            date: existingEntry.date,
+            content: existingEntry.content,
+            mood: existingEntry.mood,
+            tags: existingEntry.tags,
+            userId,
+          });
+        }
       },
 
       serverSync: async () => {
@@ -307,9 +337,6 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
         if (!response.ok) {
           throw new Error("Failed to delete entry");
         }
-
-        // Delete from offline storage
-        await offlineDB.deleteJournalEntry(userId, date);
 
         return response.json();
       },

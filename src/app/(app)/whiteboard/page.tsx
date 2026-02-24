@@ -9,10 +9,6 @@ import { Whiteboard } from "@/components/app/whiteboard";
 import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
 import { SplashScreen } from "@/components/app/splash-screen";
 import {
-  saveWhiteboardLocally,
-  syncWhiteboardToCloud,
-} from "@/lib/controllers/whiteboard";
-import {
   useWhiteboardStore,
   itemsToNotes,
 } from "@/lib/stores/whiteboard-store";
@@ -41,8 +37,12 @@ function WhiteboardPageContent() {
   >();
   const [whiteboardId, setWhiteboardId] = useState<string | null>(null);
 
-  const { getWhiteboardById, fetchWhiteboards, updateWhiteboard } =
-    useWhiteboardStore();
+  const {
+    getWhiteboardById,
+    fetchWhiteboards,
+    updateWhiteboard,
+    initializeFromOffline,
+  } = useWhiteboardStore();
 
   // Load whiteboard if ID is provided
   useEffect(() => {
@@ -51,7 +51,11 @@ function WhiteboardPageContent() {
 
       if (id) {
         setWhiteboardId(id);
-        // Ensure whiteboards are fetched
+
+        // Initialize from offline first (instant)
+        await initializeFromOffline();
+
+        // Then fetch from server in background
         await fetchWhiteboards();
 
         const whiteboard = getWhiteboardById(id);
@@ -67,7 +71,12 @@ function WhiteboardPageContent() {
     };
 
     loadWhiteboard();
-  }, [searchParams, fetchWhiteboards, getWhiteboardById]);
+  }, [
+    searchParams,
+    fetchWhiteboards,
+    getWhiteboardById,
+    initializeFromOffline,
+  ]);
 
   const handleClose = useCallback(() => {
     router.push("/");
@@ -86,49 +95,11 @@ function WhiteboardPageContent() {
         zIndex: number;
       }>;
     }) => {
-      try {
-        const userId = session?.user?.id || "offline-user";
-
-        // If editing existing whiteboard, update it
-        if (whiteboardId) {
-          await updateWhiteboard(whiteboardId, {
-            title: whiteboard.title,
-            notes: whiteboard.notes,
-          });
-          toast.success(`Updated whiteboard: ${whiteboard.title}`);
-          router.push("/");
-          return;
-        }
-
-        // Otherwise create new whiteboard
-        const saved = await saveWhiteboardLocally(
-          whiteboard.title,
-          whiteboard.notes,
-          userId,
-        );
-
-        if (session?.user) {
-          // If logged in, sync to cloud
-          const result = await syncWhiteboardToCloud(saved);
-          if (result.success) {
-            toast.success(`Saved whiteboard: ${whiteboard.title}`);
-          } else {
-            toast.success("Saved locally! Will sync when online.");
-          }
-        } else {
-          // Not logged in - save locally and prompt to login
-          toast.success("Whiteboard saved locally!");
-          setShowLoginPrompt(true);
-          return; // Don't redirect yet, let them see the prompt
-        }
-
-        router.push("/");
-      } catch (error) {
-        console.error("Failed to save whiteboard:", error);
-        toast.error("Failed to save whiteboard");
-      }
+      // The whiteboard component handles all the saving logic now
+      // Just navigate back to home
+      router.push("/");
     },
-    [session?.user, router, whiteboardId, updateWhiteboard],
+    [router],
   );
 
   const handleLoginPromptClose = () => {
@@ -159,6 +130,7 @@ function WhiteboardPageContent() {
         onSave={handleSave}
         initialTitle={initialTitle}
         initialNotes={initialNotes}
+        whiteboardId={whiteboardId}
       />
       <LoginPromptDialog
         open={showLoginPrompt}

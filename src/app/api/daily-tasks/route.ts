@@ -173,8 +173,10 @@ export async function PATCH(req: NextRequest) {
 
 /**
  * DELETE /api/daily-tasks
- * Delete a task
- * Request body: { taskId: string, date?: string }
+ * Delete a task or all tasks for a date
+ * Request body:
+ *   - { taskId: string, date?: string } - Delete single task
+ *   - { date: string, deleteAll: true } - Delete all tasks for date
  */
 export async function DELETE(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -185,8 +187,16 @@ export async function DELETE(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { taskId, date } = body;
+    const { taskId, date, deleteAll } = body;
 
+    // Delete all tasks for a date
+    if (deleteAll && date) {
+      // Save empty tasks array to effectively delete all tasks for the date
+      const result = await saveDailyTasks(session.user.id, [], [], date);
+      return NextResponse.json({ success: true, deleted: true });
+    }
+
+    // Delete single task
     if (!taskId) {
       return NextResponse.json(
         { error: "Task ID is required" },

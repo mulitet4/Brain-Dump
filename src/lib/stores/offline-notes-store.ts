@@ -5,8 +5,8 @@ import {
   offlineDB,
   OfflineNote,
   getCurrentUserId,
-  isAuthenticated as checkIsAuthenticated,
-  isOnline as checkIsOnline,
+  isAuthenticated,
+  isOnline,
 } from "@/lib/controllers/offline-db";
 import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
@@ -18,12 +18,9 @@ import { executeMutation } from "@/lib/controllers/mutation-handler";
  */
 function refreshUnifiedSearch() {
   try {
-    if (typeof window !== "undefined") {
-      const userId = getCurrentUserId();
-
-      if (userId && !userId.startsWith("guest-")) {
-        useUnifiedSearchStore.getState().refreshCache(userId, "notes");
-      }
+    const userId = getCurrentUserId();
+    if (userId && userId !== "server-side" && userId !== "anonymous") {
+      useUnifiedSearchStore.getState().refreshCache(userId, "notes");
     }
   } catch (error) {
     console.error("Failed to refresh unified search cache:", error);
@@ -39,8 +36,10 @@ interface OfflineNotesState {
   isLoading: boolean;
   error: string | null;
   lastFetched: number | null;
+  isInitialized: boolean;
 
   // Actions
+  initializeFromOffline: () => Promise<void>;
   fetchNotes: (force?: boolean) => Promise<void>;
   addNote: (
     title: string,
@@ -64,6 +63,7 @@ interface OfflineNotesState {
   searchNotes: (query: string) => Promise<OfflineNoteWithTags[]>;
   clearError: () => void;
   forceRefresh: () => Promise<void>;
+  /** @deprecated Use migrateGuestDataToUser from guest-migration.ts instead */
   syncOfflineNotesToServer: () => Promise<void>;
 
   // Helper methods
@@ -78,6 +78,33 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
       isLoading: false,
       error: null,
       lastFetched: null,
+      isInitialized: false,
+
+      /**
+       * Initialize store from offline Dexie cache
+       * Called on app load to show cached data immediately
+       */
+      initializeFromOffline: async () => {
+        if (get().isInitialized) return;
+
+        try {
+          const userId = getCurrentUserId();
+          const offlineNotes = await offlineDB.getNotes(userId);
+          const offlineNotesWithTags = offlineNotes.map((note) => ({
+            ...note,
+            tags: note.tags || [],
+          }));
+
+          set({
+            notes: offlineNotesWithTags,
+            isInitialized: true,
+            lastFetched: Date.now(),
+          });
+        } catch (error) {
+          console.error("Failed to initialize from offline storage:", error);
+          set({ isInitialized: true });
+        }
+      },
 
       fetchNotes: async (force = false) => {
         const state = get();
@@ -90,8 +117,8 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             throw new Error("User ID is required");
           }
 
-          const isAuth = checkIsAuthenticated();
-          const isOnlineStatus = checkIsOnline();
+          const isAuth = isAuthenticated();
+          const isOnlineStatus = isOnline();
 
           // IMMEDIATE OFFLINE LOAD: Always load offline notes first for instant UI
           const offlineNotes = await offlineDB.getNotes(userId);
@@ -251,11 +278,12 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             serverSync: async () => {
-              // Sync to server
+              // Sync to server - send the optimistic note's ID so server uses the same ID
               const response = await fetch("/api/notes", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
+                  id: optimisticNote?.id, // Send the local ID so server uses the same ID
                   title,
                   content: normalizedContent,
                   tags: finalTags,
@@ -269,9 +297,12 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               return await response.json();
             },
 
-            revertUpdate: () => {
-              // Remove the optimistic note from store on failure
+            revertUpdate: async () => {
+              // Remove the optimistic note from store and Dexie on failure
               if (optimisticNote) {
+                // Remove from Dexie
+                await offlineDB.deleteNote(optimisticNote.id);
+                // Remove from store
                 set((state) => ({
                   notes: state.notes.filter((n) => n.id !== optimisticNote!.id),
                 }));
@@ -298,26 +329,17 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         }
       },
 
+      /**
+       * Add a note directly to offline storage (for guest mode or offline)
+       * Uses centralized auth helpers for user ID
+       */
       addOfflineNote: async (
         title: string,
         content: string,
         tags?: string[],
       ) => {
         try {
-          // Get user ID (could be guest ID)
           const userId = getCurrentUserId();
-
-          if (!userId || userId === "anonymous") {
-            // Create a guest ID if none exists
-            const guestId = `guest-${Date.now()}`;
-            if (typeof window !== "undefined") {
-              localStorage.setItem("guestUserId", guestId);
-              sessionStorage.setItem("userId", guestId);
-            }
-          }
-
-          const finalUserId =
-            userId !== "anonymous" ? userId : `guest-${Date.now()}`;
 
           // Normalize content to TipTap JSON format
           const normalizedContent = normalizeNoteContent(content);
@@ -329,7 +351,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           const newNote = await offlineDB.createNote(
             title,
             normalizedContent,
-            finalUserId,
+            userId,
             finalTags,
           );
 
@@ -338,12 +360,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             set((state) => ({
               notes: [newNote, ...state.notes],
             }));
-          }
-
-          if (newNote) {
-            try {
-              toast.success("Saved note");
-            } catch (e) {}
+            toast.success("Saved note");
           }
 
           return newNote;
@@ -354,65 +371,16 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         }
       },
 
+      /**
+       * @deprecated Use migrateGuestDataToUser from guest-migration.ts instead.
+       * This function is kept for backwards compatibility but the proper
+       * migration service should be used for guest-to-authenticated migration.
+       */
       syncOfflineNotesToServer: async () => {
-        try {
-          // Get the current authenticated user
-          const currentUserId =
-            typeof window !== "undefined"
-              ? sessionStorage.getItem("userId") ||
-                localStorage.getItem("userId")
-              : null;
-
-          const guestId =
-            typeof window !== "undefined"
-              ? localStorage.getItem("guestUserId")
-              : null;
-
-          if (!currentUserId || !guestId || currentUserId === guestId) {
-            return; // No authenticated user or no guest notes to sync
-          }
-
-          // Get all guest notes
-          const guestNotes = await offlineDB.getNotes(guestId);
-
-          if (guestNotes.length === 0) {
-            return; // No notes to sync
-          }
-
-          // Create all guest notes under the authenticated user
-          for (const guestNote of guestNotes) {
-            try {
-              await offlineDB.createNote(
-                guestNote.title,
-                guestNote.content,
-                currentUserId,
-                guestNote.tags || [],
-              );
-            } catch (error) {
-              console.error("Error syncing guest note:", error);
-            }
-          }
-
-          // Delete guest notes
-          for (const guestNote of guestNotes) {
-            await offlineDB.deleteNote(guestNote.id);
-          }
-
-          // Clear guest ID
-          if (typeof window !== "undefined") {
-            localStorage.removeItem("guestUserId");
-          }
-
-          // Refresh notes
-          await get().fetchNotes(true);
-
-          toast.success(
-            `Synced ${guestNotes.length} offline notes to your account!`,
-          );
-        } catch (error) {
-          console.error("Error syncing offline notes:", error);
-          set({ error: "Failed to sync offline notes" });
-        }
+        console.warn(
+          "[DEPRECATED] syncOfflineNotesToServer is deprecated. Use migrateGuestDataToUser from guest-migration.ts instead.",
+        );
+        // No-op - migration should be handled by guest-migration.ts
       },
 
       updateNote: async (
@@ -427,6 +395,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
           // Store previous state for revert
           const previousState = get().notes;
+          const originalNote = previousState.find((n) => n.id === noteId);
           let updatedNote: OfflineNote | null = null;
 
           const result = await executeMutation<OfflineNote>({
@@ -454,12 +423,13 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             serverSync: async () => {
-              // Sync to server
+              // Sync to server - API expects operation: "updateContent" and noteId
               const response = await fetch("/api/notes", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  id: noteId,
+                  operation: "updateContent",
+                  noteId,
                   title,
                   content: normalizedContent,
                   tags,
@@ -473,9 +443,17 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               return await response.json();
             },
 
-            revertUpdate: () => {
-              // Revert to previous state
+            revertUpdate: async () => {
+              // Revert store state
               set({ notes: previousState });
+              // Restore original note in Dexie
+              if (originalNote) {
+                await offlineDB.updateNote(noteId, {
+                  title: originalNote.title,
+                  content: originalNote.content,
+                  tags: originalNote.tags,
+                });
+              }
             },
 
             cacheKeys: [noteId],
@@ -502,10 +480,8 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
           // Store previous state for revert
           const previousState = get().notes;
           const deletedNote = previousState.find((n) => n.id === noteId);
-
-          if (!deletedNote) {
-            throw new Error("Note not found");
-          }
+          // Don't throw if not found in store - it might exist in DB but store isn't initialized
+          // This allows unified search to delete notes without having the store loaded
 
           const result = await executeMutation({
             entityType: "note",
@@ -516,18 +492,20 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               // Delete from offline database immediately
               await offlineDB.deleteNote(noteId);
 
-              // Remove from store immediately
-              set((state) => ({
-                notes: state.notes.filter((note) => note.id !== noteId),
-              }));
+              // Remove from store immediately (if note exists in store)
+              if (deletedNote) {
+                set((state) => ({
+                  notes: state.notes.filter((note) => note.id !== noteId),
+                }));
+              }
             },
 
             serverSync: async () => {
-              // Sync to server
+              // Sync to server - API expects `noteId` not `id`
               const response = await fetch("/api/notes", {
                 method: "DELETE",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id: noteId }),
+                body: JSON.stringify({ noteId }),
               });
 
               if (!response.ok) {
@@ -537,9 +515,19 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               return await response.json();
             },
 
-            revertUpdate: () => {
-              // Revert to previous state
-              set({ notes: previousState });
+            revertUpdate: async () => {
+              // Only revert if we had a note to restore
+              if (deletedNote) {
+                // Restore in offline DB
+                await offlineDB.createNote(
+                  deletedNote.title,
+                  deletedNote.content,
+                  deletedNote.userId,
+                  deletedNote.tags || [],
+                );
+                // Revert store state
+                set({ notes: previousState });
+              }
             },
 
             cacheKeys: [noteId],
@@ -565,6 +553,10 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
         try {
           // Store previous state for revert
           const previousState = get().notes;
+          // Keep track of deleted notes for potential restore
+          const deletedNotes = previousState.filter((n) =>
+            noteIds.includes(n.id),
+          );
 
           const result = await executeMutation({
             entityType: "note",
@@ -582,11 +574,14 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             serverSync: async () => {
-              // Sync to server (batch delete)
+              // Sync to server (batch delete via PUT with operation)
               const response = await fetch("/api/notes", {
-                method: "DELETE",
+                method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ids: noteIds }),
+                body: JSON.stringify({
+                  operation: "batchDelete",
+                  noteIds,
+                }),
               });
 
               if (!response.ok) {
@@ -596,9 +591,20 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
               return await response.json();
             },
 
-            revertUpdate: () => {
-              // Revert to previous state
+            revertUpdate: async () => {
+              // Revert store state
               set({ notes: previousState });
+              // Restore deleted notes in Dexie
+              await Promise.all(
+                deletedNotes.map((note) =>
+                  offlineDB.createNote(
+                    note.title,
+                    note.content,
+                    note.userId,
+                    note.tags || [],
+                  ),
+                ),
+              );
             },
 
             cacheKeys: noteIds,

@@ -57,4 +57,19 @@
 - Prompt Copilot to generate **type-safe interfaces, prop types, and tests** along with new functions or components to enhance code robustness.
 - Review Copilot suggestions carefully for security, correctness, readability, and maintainability before acceptance.
 
-IMPORTANT: Do not summarize, or write new documentation unless explicitly asked. Rewrite existing documentation only on your own volition, and create ONLY when asked.
+## Documentation Policy
+
+**CRITICAL**: Never create new documentation files. Only update existing documentation in `.github/` directory.
+
+- **Do NOT** create new markdown files for features, refactors, or summaries
+- **Do NOT** create standalone documentation like `FEATURE_NAME.md` or `MODULE_REFACTOR.md`
+- **DO** update existing docs: `ARCHITECTURE.md`, `SYNC_DEVELOPER_GUIDE.md`, `copilot-instructions.md`
+- **DO** add sections to existing documentation when documenting new features
+- **Exception**: Only create new docs when explicitly requested by the user
+
+When documenting changes:
+
+1. Update `ARCHITECTURE.md` for architectural changes
+2. Update `SYNC_DEVELOPER_GUIDE.md` for sync pattern changes
+3. Update this file for development practice changes
+4. Keep documentation concise and integrated with existing content

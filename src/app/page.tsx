@@ -17,6 +17,9 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { motion } from "framer-motion";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 import { useUnifiedSearchStore } from "@/lib/stores/unified-search-store";
+import { useWhiteboardStore } from "@/lib/stores/whiteboard-store";
+import { useJournalStore } from "@/lib/stores/journal-store";
+import { useDailyTasksStore } from "@/lib/stores/daily-tasks-store";
 import { OfflineNote, isGuestMode } from "@/lib/controllers/offline-db";
 import { SearchableItem } from "@/lib/types/search";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -91,6 +94,10 @@ function HomePageContent() {
     getNoteById,
   } = useOfflineNotesStore();
 
+  const { deleteWhiteboard } = useWhiteboardStore();
+  const { deleteEntry: deleteJournalEntry } = useJournalStore();
+  const { deleteTask } = useDailyTasksStore();
+
   // Unified search store
   const {
     results: searchResults,
@@ -152,9 +159,20 @@ function HomePageContent() {
 
       const guestId = localStorage.getItem("guestUserId");
       if (guestId && guestId !== session.user.id) {
-        setTimeout(() => {
-          useOfflineNotesStore.getState().syncOfflineNotesToServer();
-        }, 1000);
+        // Guest data migration is handled by guest-migration.ts
+        // The migration should be triggered when user signs in, not here
+        // This is now a no-op as the migration service handles it
+        import("@/lib/controllers/guest-migration").then(
+          ({ migrateGuestDataToUser }) => {
+            migrateGuestDataToUser(guestId, session.user.id).then((result) => {
+              if (result.success && result.migrated.total > 0) {
+                toast.success(
+                  `Synced ${result.migrated.total} offline items to your account!`,
+                );
+              }
+            });
+          },
+        );
       }
 
       // Fetch notes from cloud (primary data)
@@ -429,6 +447,54 @@ function HomePageContent() {
     [batchDeleteNotes, fetchNotes],
   );
 
+  const handleDeleteWhiteboard = useCallback(
+    async (whiteboardId: string) => {
+      try {
+        await deleteWhiteboard(whiteboardId);
+        toast.success("Whiteboard deleted");
+        // Refresh search to update results
+        performSearch(searchQuery);
+      } catch (error) {
+        console.error("Failed to delete whiteboard:", error);
+        toast.error("Failed to delete whiteboard");
+      }
+    },
+    [deleteWhiteboard, performSearch, searchQuery],
+  );
+
+  const handleDeleteJournal = useCallback(
+    async (date: string) => {
+      try {
+        await deleteJournalEntry(date);
+        toast.success("Journal entry deleted");
+        // Refresh search to update results
+        performSearch(searchQuery);
+      } catch (error) {
+        console.error("Failed to delete journal entry:", error);
+        toast.error("Failed to delete journal entry");
+      }
+    },
+    [deleteJournalEntry, performSearch, searchQuery],
+  );
+
+  const handleDeleteDailyTask = useCallback(
+    async (date: string) => {
+      try {
+        // Use the dedicated deleteTasksForDate function that doesn't require
+        // tasks to be pre-loaded in the store
+        const store = useDailyTasksStore.getState();
+        await store.deleteTasksForDate(date);
+        // Toast is shown by the store function
+        // Refresh search to update results
+        performSearch(searchQuery);
+      } catch (error) {
+        console.error("Failed to delete daily tasks:", error);
+        toast.error("Failed to delete daily tasks");
+      }
+    },
+    [performSearch, searchQuery],
+  );
+
   const handleMergeNotes = async () => {
     if (selectedNotes.length < 2) {
       toast.error("Select at least 2 notes to merge");
@@ -575,6 +641,9 @@ function HomePageContent() {
                 setNoteToDelete(noteId);
                 setShowDeleteDialog(true);
               }}
+              onDeleteWhiteboard={handleDeleteWhiteboard}
+              onDeleteJournal={handleDeleteJournal}
+              onDeleteTask={handleDeleteDailyTask}
               onMergeNotes={handleMergeNotes}
               onBatchDelete={() => setShowDeleteDialog(true)}
               onClearSelection={() => setSelectedNotes([])}

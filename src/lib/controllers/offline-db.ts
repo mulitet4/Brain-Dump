@@ -1032,6 +1032,17 @@ export class OfflineDatabase extends Dexie {
   }
 
   /**
+   * Delete all daily tasks for a specific date
+   */
+  async deleteDailyTasks(userId: string, date: string): Promise<boolean> {
+    const existing = await this.getDailyTasksForDate(userId, date);
+    if (!existing) return false;
+
+    await this.dailyTasks.delete(existing.id);
+    return true;
+  }
+
+  /**
    * Mark daily tasks as synced
    */
   async markDailyTasksSynced(id: string): Promise<void> {

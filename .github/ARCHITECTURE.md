@@ -1,6 +1,6 @@
 # Brain Dump - System Architecture
 
-> **Last Updated:** February 11, 2026  
+> **Last Updated:** February 17, 2026  
 > **Purpose:** Define the unified data storage and sync architecture for LLM agents and developers.
 
 ---
@@ -1130,7 +1130,161 @@ search: async (query: string) => {
 
 ---
 
-## 🚀 Migration Notes
+## � Module Reference: Whiteboard
+
+The whiteboard module follows the same sync architecture as notes, journal, and daily tasks, with additional UI features for auto-save and draft mode.
+
+### Key Features
+
+- **Auto-save**: Changes automatically saved after 1 second of inactivity
+- **Draft mode**: New whiteboards saved to localStorage until explicitly created
+- **Visible title**: Always displayed at top with inline editing
+- **Sync indicators**: Clear visual feedback (Draft/Unsaved)
+- **Offline-first**: Full functionality without network connection
+- **Guest mode support**: Seamless experience, syncs on sign-in
+
+### Data Model
+
+```typescript
+// Whiteboard with items (notes on canvas)
+interface OfflineWhiteboard {
+  id: string;
+  title: string;
+  userId: string;
+  tags: string[];
+  source: string; // 'web', 'mobile', etc.
+  isArchived: boolean;
+  gridEnabled: boolean;
+  canvasOffsetX: number;
+  canvasOffsetY: number;
+  items: OfflineWhiteboardItem[];
+  thumbnail?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  syncStatus: "synced" | "pending";
+  lastSyncedAt?: Date;
+}
+
+interface OfflineWhiteboardItem {
+  id: string;
+  whiteboardId: string;
+  type: "note"; // Extensible for future item types
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex: number;
+  rotation: number;
+  content: string; // TipTap JSON
+  style?: any; // Optional styling
+  createdAt: Date;
+  updatedAt: Date;
+}
+```
+
+### Store Implementation
+
+Location: `src/lib/stores/whiteboard-store.ts`
+
+**State:**
+
+- `whiteboards: OfflineWhiteboard[]` - Loaded whiteboards
+- `isInitialized: boolean` - First load complete
+- `currentWhiteboardId: string | null` - Currently editing
+- `hasUnsavedChanges: boolean` - Pending auto-save
+
+**Key Methods:**
+
+- `initializeFromOffline()` - Instant load from Dexie
+- `fetchWhiteboards()` - Background sync with server
+- `createWhiteboard()` - Uses mutation handler
+- `updateWhiteboard()` - Auto-save with mutation handler
+- `deleteWhiteboard()` - Uses mutation handler
+- `markUnsaved() / markSaved()` - UI feedback
+
+**Auto-save Pattern:**
+
+```typescript
+// Debounced auto-save on content changes
+useEffect(() => {
+  if (!whiteboardId) return; // Skip for new whiteboards
+
+  markUnsaved();
+
+  const timeout = setTimeout(() => {
+    updateWhiteboard(whiteboardId, { title, notes });
+  }, 1000);
+
+  return () => clearTimeout(timeout);
+}, [notes, title]);
+```
+
+### UI Components
+
+Location: `src/components/app/whiteboard.tsx`
+
+**Header Layout:**
+
+```
+┌──────────────────────────────────────────────────────┐
+│ ← Back  [Title ✏️]  [Draft/Unsaved]  Save/Create │
+└──────────────────────────────────────────────────────┘
+```
+
+**State Indicators:**
+
+- **Draft** (muted): New whiteboard not yet created
+- **Unsaved** (yellow): Existing whiteboard with pending changes
+
+**Title Editing:**
+
+- Click to edit inline
+- Enter to save, Escape to cancel
+- Pencil icon on hover
+
+### API Routes
+
+Location: `src/app/api/whiteboards/route.ts`
+
+- `GET /api/whiteboards` - Fetch all whiteboards
+- `POST /api/whiteboards` - Create new whiteboard
+- `PUT /api/whiteboards` - Update existing whiteboard
+- `DELETE /api/whiteboards?id={id}` - Delete whiteboard
+
+All routes check authentication and use Prisma relation `whiteboardItems`.
+
+### Draft Mode
+
+For new whiteboards (before first save):
+
+1. **LocalStorage Draft**: Saved to `whiteboard-draft-notes` and `whiteboard-draft-title`
+2. **No Server Sync**: Changes stay local until user clicks "Create"
+3. **Draft Indicator**: Shows muted warning in header
+4. **On Create**: Transfers to Dexie, syncs to server, clears localStorage
+
+### Guest Mode Flow
+
+1. Guest creates whiteboard → Saved to Dexie with `userId = "guest-{uuid}"`
+2. Guest edits → Auto-saves to Dexie, queued for sync
+3. Guest signs in → Migration service transfers ownership
+4. Sync queue uploads to server → Status changes to "synced"
+
+### Testing Checklist
+
+- [ ] Create new whiteboard as guest
+- [ ] Edit notes and title (auto-save triggers)
+- [ ] Draft indicator shows for new whiteboards
+- [ ] Unsaved indicator shows during edits
+- [ ] Create button works and syncs to server
+- [ ] Save button works for existing whiteboards
+- [ ] Back button discards draft with confirmation
+- [ ] Guest whiteboard migrates on sign-in
+- [ ] Offline edits queue and sync when online
+- [ ] No 401 errors for guest users
+
+---
+
+## �🚀 Migration Notes
 
 ### Removing localStorage Persistence
 
