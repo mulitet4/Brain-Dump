@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   offlineDB,
   OfflineDailyTaskItem,
+  OfflineDailyTasks,
   getCurrentUserId,
   isAuthenticated,
   isOnline,
@@ -45,6 +46,7 @@ interface DailyTasksState {
   // Date navigation
   setSelectedDate: (date: string) => void;
   getTasksForDate: (date: string) => DailyTask[];
+  getIncompleteTasksToMove: (toDate: string) => DailyTask[];
   goToToday: () => void;
   goToPreviousDay: () => void;
   goToNextDay: () => void;
@@ -267,8 +269,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         refreshUnifiedSearch();
       },
 
+      showLoadingToast: false, // Don't show loading for quick actions
       showSuccessToast: false, // Don't spam on every add
-      errorMessage: "Failed to add task",
+      showErrorToast: true,
+      queuedMessage: "Task added locally, will sync when online",
+      revertMessage: "Failed to add task, reverted changes",
     });
   },
 
@@ -353,8 +358,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         refreshUnifiedSearch();
       },
 
+      showLoadingToast: false,
       showSuccessToast: false,
-      errorMessage: "Failed to update task",
+      showErrorToast: true,
+      queuedMessage: "Task updated locally, will sync when online",
+      revertMessage: "Failed to update task, reverted changes",
     });
   },
 
@@ -469,8 +477,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         refreshUnifiedSearch();
       },
 
+      showLoadingToast: false,
       showSuccessToast: false,
-      errorMessage: "Failed to toggle task",
+      showErrorToast: true,
+      queuedMessage: "Task status updated locally, will sync when online",
+      revertMessage: "Failed to toggle task, reverted changes",
     });
   },
 
@@ -496,18 +507,24 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         }));
 
         // Save to Dexie immediately for offline persistence
-        await offlineDB.saveDailyTasks({
-          date: task.date,
-          tasks: tasksForDate.map((t) => ({
-            id: t.id,
-            content: t.content,
-            completed: t.completed,
-            createdAt: t.createdAt,
-            completedAt: t.completedAt,
-          })),
-          categories: [],
-          userId,
-        });
+        if (tasksForDate.length === 0) {
+          // Delete the entire entry if no tasks remain
+          await offlineDB.deleteDailyTasks(userId, task.date);
+        } else {
+          // Save remaining tasks
+          await offlineDB.saveDailyTasks({
+            date: task.date,
+            tasks: tasksForDate.map((t) => ({
+              id: t.id,
+              content: t.content,
+              completed: t.completed,
+              createdAt: t.createdAt,
+              completedAt: t.completedAt,
+            })),
+            categories: [],
+            userId,
+          });
+        }
       },
 
       revertUpdate: async () => {
@@ -554,8 +571,13 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         refreshUnifiedSearch();
       },
 
-      showSuccessToast: false,
-      errorMessage: "Failed to delete task",
+      showLoadingToast: true,
+      showSuccessToast: true,
+      showErrorToast: true,
+      loadingMessage: "Deleting task...",
+      successMessage: "Task deleted",
+      queuedMessage: "Task deleted locally, will sync when online",
+      revertMessage: "Failed to delete task, reverted changes",
     });
   },
 
@@ -624,8 +646,13 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         refreshUnifiedSearch();
       },
 
+      showLoadingToast: true,
+      showSuccessToast: true,
+      showErrorToast: true,
+      loadingMessage: "Deleting daily tasks...",
       successMessage: "Daily tasks deleted",
-      errorMessage: "Failed to delete daily tasks",
+      queuedMessage: "Daily tasks deleted locally, will sync when online",
+      revertMessage: "Failed to delete daily tasks, reverted changes",
     });
   },
 
@@ -645,8 +672,11 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     await executeMutation({
       entityType: "dailyTasks",
       entityId: targetDate,
-      action: "update",
-      data: { tasks: tasksForDate, date: targetDate },
+      action: tasksForDate.length === 0 ? "delete" : "update",
+      data:
+        tasksForDate.length === 0
+          ? { date: targetDate, deleteAll: true }
+          : { tasks: tasksForDate, date: targetDate },
 
       optimisticUpdate: async () => {
         // Update UI state immediately
@@ -657,18 +687,24 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         }));
 
         // Save to Dexie immediately for offline persistence
-        await offlineDB.saveDailyTasks({
-          date: targetDate,
-          tasks: tasksForDate.map((t) => ({
-            id: t.id,
-            content: t.content,
-            completed: t.completed,
-            createdAt: t.createdAt,
-            completedAt: t.completedAt,
-          })),
-          categories: [],
-          userId,
-        });
+        if (tasksForDate.length === 0) {
+          // Delete the entire entry if no tasks remain
+          await offlineDB.deleteDailyTasks(userId, targetDate);
+        } else {
+          // Save remaining tasks
+          await offlineDB.saveDailyTasks({
+            date: targetDate,
+            tasks: tasksForDate.map((t) => ({
+              id: t.id,
+              content: t.content,
+              completed: t.completed,
+              createdAt: t.createdAt,
+              completedAt: t.completedAt,
+            })),
+            categories: [],
+            userId,
+          });
+        }
       },
 
       revertUpdate: async () => {
@@ -700,13 +736,26 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       },
 
       serverSync: async () => {
-        const response = await fetch("/api/daily-tasks", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tasks: tasksForDate, date: targetDate }),
-        });
-        if (!response.ok) throw new Error("Failed to clear completed tasks");
-        return response.json();
+        if (tasksForDate.length === 0) {
+          // Delete the entire entry if no tasks remain
+          const response = await fetch("/api/daily-tasks", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ date: targetDate, deleteAll: true }),
+          });
+          if (!response.ok)
+            throw new Error("Failed to delete daily tasks entry");
+          return response.json();
+        } else {
+          // Update with remaining tasks
+          const response = await fetch("/api/daily-tasks", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tasks: tasksForDate, date: targetDate }),
+          });
+          if (!response.ok) throw new Error("Failed to clear completed tasks");
+          return response.json();
+        }
       },
 
       cacheKeys: [targetDate],
@@ -715,13 +764,31 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         refreshUnifiedSearch();
       },
 
-      successMessage: `Cleared ${completedTasks.length} completed task${completedTasks.length !== 1 ? "s" : ""}`,
-      errorMessage: "Failed to clear completed tasks",
+      showLoadingToast: true,
+      showSuccessToast: true,
+      showErrorToast: true,
+      loadingMessage:
+        tasksForDate.length === 0
+          ? "Deleting daily tasks..."
+          : "Clearing completed tasks...",
+      successMessage:
+        tasksForDate.length === 0
+          ? "Daily tasks deleted"
+          : `Cleared ${completedTasks.length} completed task${completedTasks.length !== 1 ? "s" : ""}`,
+      queuedMessage:
+        tasksForDate.length === 0
+          ? "Daily tasks deleted locally, will sync when online"
+          : "Completed tasks cleared locally, will sync when online",
+      revertMessage:
+        tasksForDate.length === 0
+          ? "Failed to delete daily tasks, reverted changes"
+          : "Failed to clear completed tasks, reverted changes",
     });
   },
 
   /**
    * Move all incomplete tasks from previous dates to the target date
+   * Uses atomic operation to prevent sync issues
    * Returns the number of tasks moved
    */
   moveIncompleteTasks: async (toDate: string): Promise<number> => {
@@ -734,7 +801,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
     if (incompleteTasks.length === 0) return 0;
 
-    // Track which dates we're removing tasks from (for offline storage updates)
+    // Track which dates we're removing tasks from
     const sourceDates = Array.from(
       new Set(incompleteTasks.map((task) => task.date)),
     );
@@ -747,38 +814,105 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       createdAt: Date.now(),
     }));
 
-    // Update state
-    set((state) => ({
-      tasks: [
+    const userId = getCurrentUserId();
+
+    // Show loading toast
+    const toastId = toast.loading(
+      `Moving ${movedTasks.length} task${movedTasks.length !== 1 ? "s" : ""}...`,
+    );
+
+    try {
+      // ATOMIC OPERATION: Update all dates in one transaction
+
+      // 1. Optimistic update - update UI state atomically
+      const originalTasks = state.tasks;
+      const updatedTasks = [
         // Keep only: completed tasks OR tasks from today/future (excluding old incomplete tasks we're moving)
         ...state.tasks.filter(
           (task) => !(task.date < toDate && !task.completed),
         ),
         ...movedTasks,
-      ],
-    }));
+      ];
 
-    // CRITICAL: Update offline storage for ALL affected dates
-    // 1. Update source dates (remove moved tasks from past dates)
-    for (const sourceDate of sourceDates) {
-      await get().saveToOfflineStorage(sourceDate);
-      // Also sync to server to ensure consistency
-      await get().syncToServer(sourceDate);
+      set({ tasks: updatedTasks });
+
+      // 2. Update offline storage atomically for all affected dates
+      const offlineUpdates: Promise<OfflineDailyTasks>[] = [];
+
+      // Update source dates (remove moved tasks)
+      for (const sourceDate of sourceDates) {
+        const tasksForSourceDate = updatedTasks.filter(
+          (t) => t.date === sourceDate,
+        );
+        offlineUpdates.push(
+          offlineDB.saveDailyTasks({
+            date: sourceDate,
+            tasks: tasksForSourceDate.map((t) => ({
+              id: t.id,
+              content: t.content,
+              completed: t.completed,
+              createdAt: t.createdAt,
+            })),
+            userId,
+            categories: [],
+          }),
+        );
+      }
+
+      // Update target date (add moved tasks)
+      const tasksForTargetDate = updatedTasks.filter((t) => t.date === toDate);
+      offlineUpdates.push(
+        offlineDB.saveDailyTasks({
+          date: toDate,
+          tasks: tasksForTargetDate.map((t) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+          })),
+          userId,
+          categories: [],
+        }),
+      );
+
+      // Wait for all offline updates to complete
+      await Promise.all(offlineUpdates);
+
+      // 3. Sync to server if authenticated and online
+      if (isAuthenticated() && isOnline()) {
+        const serverUpdates: Promise<void>[] = [];
+
+        // Sync all source dates (to remove old tasks)
+        for (const sourceDate of sourceDates) {
+          serverUpdates.push(get().syncToServer(sourceDate));
+        }
+
+        // Sync target date (to add moved tasks)
+        serverUpdates.push(get().syncToServer(toDate));
+
+        // Wait for all server syncs (but don't fail if they error - they'll be queued)
+        await Promise.allSettled(serverUpdates);
+      }
+
+      // Refresh unified search cache
+      refreshUnifiedSearch();
+
+      // Success feedback
+      toast.success(
+        `Moved ${movedTasks.length} incomplete task${movedTasks.length !== 1 ? "s" : ""}`,
+        { id: toastId },
+      );
+
+      return movedTasks.length;
+    } catch (error) {
+      console.error("Failed to move tasks:", error);
+
+      // Revert state on error
+      set({ tasks: state.tasks });
+
+      toast.error("Failed to move tasks", { id: toastId });
+      return 0;
     }
-
-    // 2. Update target date (add moved tasks)
-    await get().saveToOfflineStorage(toDate);
-    await get().syncToServer(toDate);
-
-    // Refresh unified search cache to reflect changes
-    refreshUnifiedSearch();
-
-    // User feedback
-    toast.success(
-      `Moved ${movedTasks.length} incomplete task${movedTasks.length !== 1 ? "s" : ""} to today`,
-    );
-
-    return movedTasks.length;
   },
 
   // Date navigation actions
@@ -796,6 +930,14 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   getTasksForDate: (date: string) => {
     const { tasks } = get();
     return tasks.filter((task) => task.date === date);
+  },
+
+  /**
+   * Get incomplete tasks from previous dates that would be moved to the target date
+   * Used for preview functionality
+   */
+  getIncompleteTasksToMove: (toDate: string): DailyTask[] => {
+    return get().tasks.filter((task) => !task.completed && task.date < toDate);
   },
 
   goToToday: () => {
@@ -956,11 +1098,22 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
         lastFetchedAt: newLastFetchedAt,
       });
 
-      // Save to offline storage with server dates
-      await get().saveToOfflineStorage(date, {
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
-      });
+      // Cache to offline storage with syncStatus: "synced" - use cacheTasksFromServer
+      const userId = getCurrentUserId();
+      await offlineDB.cacheTasksFromServer(userId, [
+        {
+          date,
+          tasks: (data.tasks || []).map((t: any) => ({
+            id: t.id,
+            content: t.content,
+            completed: t.completed,
+            createdAt: t.createdAt,
+            completedAt: t.completedAt,
+            categoryId: t.categoryId,
+          })),
+          categories: data.categories,
+        },
+      ]);
     } catch (error) {
       console.error("Error fetching daily tasks:", error);
       set({

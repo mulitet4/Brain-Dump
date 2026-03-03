@@ -139,12 +139,11 @@ export class SyncService {
     for (const item of pendingItems) {
       try {
         await this.syncItem(item);
-        // Remove from sync queue on success
-        await offlineDB.syncQueue.delete(item.id!);
+        // syncItem already handles queue deletion on success
       } catch (error) {
         console.error(
           `Sync failed for ${item.entityType} ${item.entityId}:`,
-          error
+          error,
         );
 
         // Increment retry count
@@ -153,9 +152,18 @@ export class SyncService {
           error: error instanceof Error ? error.message : "Unknown error",
         });
 
-        // If max retries reached, mark entity as conflict
+        // If max retries reached, attempt intelligent conflict resolution
         if (item.retryCount + 1 >= item.maxRetries) {
-          await this.markAsConflict(item);
+          try {
+            await this.attemptConflictResolution(item);
+          } catch (conflictError) {
+            // If conflict resolution fails, mark as conflict
+            console.error(
+              `Failed to resolve conflict for ${item.entityType} ${item.entityId}:`,
+              conflictError,
+            );
+            await this.markAsConflict(item);
+          }
         }
       }
     }
@@ -165,9 +173,23 @@ export class SyncService {
     const { action, entityType, entityId, data } = item;
 
     try {
-      if (entityType === "note") {
-        await this.syncNote(action, entityId, data);
+      switch (entityType) {
+        case "note":
+          await this.syncNote(action, entityId, data);
+          break;
+        case "whiteboard":
+          await this.syncWhiteboard(action, entityId, data);
+          break;
+        case "journal":
+          await this.syncJournal(action, entityId, data);
+          break;
+        case "dailyTasks":
+          await this.syncDailyTasks(action, entityId, data);
+          break;
+        default:
+          throw new Error(`Unsupported entity type: ${entityType}`);
       }
+
       // On success, remove from queue
       await offlineDB.syncQueue.delete(item.id!);
     } catch (error: any) {
@@ -178,30 +200,35 @@ export class SyncService {
         (action === "delete" || action === "update")
       ) {
         console.warn(
-          `Record ${entityType} ${entityId} not found on server for ${action}. Removing from sync queue.`
+          `Record ${entityType} ${entityId} not found on server for ${action}. Removing from sync queue.`,
         );
         // The record is already gone on the server, so we can just remove the sync task.
         await offlineDB.syncQueue.delete(item.id!);
         if (action === "delete") {
           // Also remove the local record if it was a delete operation.
-          if (entityType === "note") await offlineDB.notes.delete(entityId);
+          await this.deleteLocalEntity(entityType, entityId);
         }
       } else {
-        // For other errors, proceed with retry logic
-        console.error(
-          `Sync failed for ${item.entityType} ${item.entityId}:`,
-          error
-        );
-
-        await offlineDB.syncQueue.update(item.id!, {
-          retryCount: item.retryCount + 1,
-          error: error.message || "Unknown error",
-        });
-
-        if (item.retryCount + 1 >= item.maxRetries) {
-          await this.markAsConflict(item);
-        }
+        // For other errors, let the calling method handle retry logic
+        throw error;
       }
+    }
+  }
+
+  private async deleteLocalEntity(entityType: string, entityId: string) {
+    switch (entityType) {
+      case "note":
+        await offlineDB.notes.delete(entityId);
+        break;
+      case "whiteboard":
+        await offlineDB.deleteWhiteboard(entityId);
+        break;
+      case "journal":
+        await offlineDB.journalEntries.delete(entityId);
+        break;
+      case "dailyTasks":
+        await offlineDB.dailyTasks.delete(entityId);
+        break;
     }
   }
 
@@ -211,18 +238,31 @@ export class SyncService {
     switch (action) {
       case "create":
         if (localNote) {
-          const serverNote = await this.createNoteOnServer(localNote);
-          await offlineDB.notes.update(noteId, {
-            syncStatus: "synced",
-            lastSyncedAt: new Date(),
-            serverVersion: 1,
-          });
+          try {
+            const serverNote = await this.createNoteOnServer(localNote);
+            await offlineDB.notes.update(noteId, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+              serverVersion: 1,
+            });
+          } catch (error: any) {
+            // If note already exists on server, handle conflict resolution
+            if (error.message.includes("Unique constraint failed")) {
+              await this.resolveNoteConflict(noteId, localNote, action);
+            } else {
+              throw error;
+            }
+          }
         }
         break;
 
       case "update":
         if (localNote) {
-          const serverNote = await this.updateNoteOnServer(noteId, data);
+          const serverNote = await this.updateNoteOnServer(
+            noteId,
+            data,
+            localNote,
+          );
           await offlineDB.notes.update(noteId, {
             syncStatus: "synced",
             lastSyncedAt: new Date(),
@@ -238,9 +278,667 @@ export class SyncService {
     }
   }
 
+  /**
+   * Resolve note conflicts using date-based strategy:
+   * - If server date > local date: use server version (downstream)
+   * - If local date > server date: push local version (upstream)
+   */
+  private async resolveNoteConflict(
+    noteId: string,
+    localNote: OfflineNote,
+    action: string,
+  ) {
+    try {
+      // Fetch the server version
+      const response = await fetch(`/api/notes/${noteId}`);
+      if (!response.ok) throw new Error("Failed to fetch server note");
+
+      const serverNote = await response.json();
+
+      const localDate = new Date(localNote.updatedAt || localNote.createdAt);
+      const serverDate = new Date(serverNote.updatedAt || serverNote.createdAt);
+
+      if (serverDate > localDate) {
+        // Server is newer - use server version (downstream)
+        console.log(
+          `Note ${noteId} conflict: Server is newer (${serverDate}), using server version`,
+        );
+        await offlineDB.notes.update(noteId, {
+          ...serverNote,
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
+      } else if (localDate > serverDate) {
+        // Local is newer - push local version (upstream)
+        console.log(
+          `Note ${noteId} conflict: Local is newer (${localDate}), pushing to server`,
+        );
+        const updateResponse = await fetch(`/api/notes/${noteId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: localNote.title,
+            content: localNote.content,
+          }),
+        });
+
+        if (!updateResponse.ok) {
+          throw new Error(`Failed to push local note to server`);
+        }
+
+        await offlineDB.notes.update(noteId, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
+      } else {
+        // Dates are equal, just mark as synced
+        console.log(`Note ${noteId} conflict: Dates equal, marking as synced`);
+        await offlineDB.notes.update(noteId, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to resolve note conflict for ${noteId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Resolve whiteboard conflicts using date-based strategy
+   */
+  private async resolveWhiteboardConflict(
+    whiteboardId: string,
+    localWhiteboard: any,
+  ) {
+    try {
+      // Fetch the server version
+      const response = await fetch(
+        `/api/whiteboards?id=${encodeURIComponent(whiteboardId)}`,
+      );
+      if (!response.ok) throw new Error("Failed to fetch server whiteboard");
+
+      const serverWhiteboard = await response.json();
+
+      const localDate = new Date(
+        localWhiteboard.updatedAt || localWhiteboard.createdAt,
+      );
+      const serverDate = new Date(
+        serverWhiteboard.updatedAt || serverWhiteboard.createdAt,
+      );
+
+      if (serverDate > localDate) {
+        // Server is newer - use server version (downstream)
+        console.log(
+          `Whiteboard ${whiteboardId} conflict: Server is newer, using server version`,
+        );
+        await offlineDB.updateWhiteboard(whiteboardId, serverWhiteboard);
+      } else if (localDate > serverDate) {
+        // Local is newer - push local version (upstream)
+        console.log(
+          `Whiteboard ${whiteboardId} conflict: Local is newer, pushing to server`,
+        );
+        const updateResponse = await fetch("/api/whiteboards", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: whiteboardId,
+            title: localWhiteboard.title,
+            tags: localWhiteboard.tags,
+            items: localWhiteboard.items,
+            canvasOffsetX: localWhiteboard.canvasOffsetX,
+            canvasOffsetY: localWhiteboard.canvasOffsetY,
+          }),
+        });
+
+        if (!updateResponse.ok) {
+          throw new Error(`Failed to push local whiteboard to server`);
+        }
+      } else {
+        // Dates are equal, just use local
+        console.log(`Whiteboard ${whiteboardId} conflict: Dates equal`);
+      }
+    } catch (error) {
+      console.error(
+        `Failed to resolve whiteboard conflict for ${whiteboardId}:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Resolve journal conflicts using date-based strategy
+   */
+  private async resolveJournalConflict(journalId: string, localJournal: any) {
+    try {
+      // Fetch the server version
+      const response = await fetch(`/api/journal/${journalId}`);
+      if (!response.ok) throw new Error("Failed to fetch server journal");
+
+      const serverJournal = await response.json();
+
+      const localDate = new Date(
+        localJournal.updatedAt || localJournal.createdAt,
+      );
+      const serverDate = new Date(
+        serverJournal.updatedAt || serverJournal.createdAt,
+      );
+
+      if (serverDate > localDate) {
+        // Server is newer - use server version (downstream)
+        console.log(
+          `Journal ${journalId} conflict: Server is newer, using server version`,
+        );
+        await offlineDB.journalEntries.put(serverJournal);
+      } else if (localDate > serverDate) {
+        // Local is newer - push local version (upstream)
+        console.log(
+          `Journal ${journalId} conflict: Local is newer, pushing to server`,
+        );
+        const updateResponse = await fetch(`/api/journal/${journalId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            date: localJournal.date,
+            content: localJournal.content,
+            mood: localJournal.mood,
+            tags: localJournal.tags,
+          }),
+        });
+
+        if (!updateResponse.ok) {
+          throw new Error(`Failed to push local journal to server`);
+        }
+      } else {
+        // Dates are equal, just use local
+        console.log(`Journal ${journalId} conflict: Dates equal`);
+      }
+    } catch (error) {
+      console.error(
+        `Failed to resolve journal conflict for ${journalId}:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Resolve daily tasks conflicts using date-based strategy
+   */
+  private async resolveDailyTasksConflict(taskId: string, localTasks: any) {
+    try {
+      // Daily tasks are keyed by date, so fetch by the date
+      const response = await fetch(
+        `/api/daily-tasks?date=${encodeURIComponent(localTasks.date)}`,
+      );
+      if (!response.ok) throw new Error("Failed to fetch server tasks");
+
+      const serverTasks = await response.json();
+
+      const localDate = new Date(localTasks.updatedAt || localTasks.createdAt);
+      const serverDate = new Date(
+        serverTasks.updatedAt || serverTasks.createdAt,
+      );
+
+      if (serverDate > localDate) {
+        // Server is newer - use server version (downstream)
+        console.log(
+          `Daily tasks ${taskId} conflict: Server is newer, using server version`,
+        );
+        await offlineDB.dailyTasks.put(serverTasks);
+      } else if (localDate > serverDate) {
+        // Local is newer - push local version (upstream)
+        console.log(
+          `Daily tasks ${taskId} conflict: Local is newer, pushing to server`,
+        );
+        const updateResponse = await fetch("/api/daily-tasks", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tasks: localTasks.tasks,
+            categories: localTasks.categories,
+            date: localTasks.date,
+          }),
+        });
+
+        if (!updateResponse.ok) {
+          throw new Error(`Failed to push local tasks to server`);
+        }
+      } else {
+        // Dates are equal, just use local
+        console.log(`Daily tasks ${taskId} conflict: Dates equal`);
+      }
+    } catch (error) {
+      console.error(
+        `Failed to resolve daily tasks conflict for ${taskId}:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  private async syncWhiteboard(
+    action: string,
+    whiteboardId: string,
+    data?: any,
+  ) {
+    const localWhiteboard = await offlineDB.getWhiteboard(whiteboardId);
+
+    switch (action) {
+      case "create":
+        if (localWhiteboard) {
+          try {
+            const serverWhiteboard =
+              await this.createWhiteboardOnServer(localWhiteboard);
+            console.log(`Whiteboard ${whiteboardId} created on server`);
+          } catch (error: any) {
+            // If whiteboard already exists, handle conflict resolution
+            if (error.message.includes("Unique constraint failed")) {
+              await this.resolveWhiteboardConflict(
+                whiteboardId,
+                localWhiteboard,
+              );
+            } else {
+              throw error;
+            }
+          }
+        }
+        break;
+
+      case "update":
+        if (localWhiteboard) {
+          const serverWhiteboard = await this.updateWhiteboardOnServer(
+            whiteboardId,
+            data || localWhiteboard,
+            localWhiteboard,
+          );
+          console.log(`Whiteboard ${whiteboardId} updated on server`);
+        }
+        break;
+
+      case "delete":
+        await this.deleteWhiteboardOnServer(whiteboardId);
+        await offlineDB.deleteWhiteboard(whiteboardId);
+        console.log(`Whiteboard ${whiteboardId} deleted on server`);
+        break;
+    }
+  }
+
+  private async syncJournal(action: string, journalId: string, data?: any) {
+    const localJournal = await offlineDB.journalEntries.get(journalId);
+
+    switch (action) {
+      case "create":
+        if (localJournal) {
+          try {
+            const serverJournal =
+              await this.createJournalOnServer(localJournal);
+            console.log(`Journal ${journalId} created on server`);
+          } catch (error: any) {
+            // If journal already exists, handle conflict resolution
+            if (error.message.includes("Unique constraint failed")) {
+              await this.resolveJournalConflict(journalId, localJournal);
+            } else {
+              throw error;
+            }
+          }
+        }
+        break;
+
+      case "update":
+        if (localJournal) {
+          const serverJournal = await this.updateJournalOnServer(
+            journalId,
+            data || localJournal,
+            localJournal,
+          );
+          console.log(`Journal ${journalId} updated on server`);
+        }
+        break;
+
+      case "delete":
+        await this.deleteJournalOnServer(journalId);
+        await offlineDB.journalEntries.delete(journalId);
+        console.log(`Journal ${journalId} deleted on server`);
+        break;
+    }
+  }
+
+  private async syncDailyTasks(action: string, taskId: string, data?: any) {
+    const localTasks = await offlineDB.dailyTasks.get(taskId);
+
+    switch (action) {
+      case "create":
+        if (localTasks) {
+          try {
+            const serverTasks = await this.createDailyTasksOnServer(localTasks);
+            console.log(`Daily tasks ${taskId} created on server`);
+          } catch (error: any) {
+            // If daily tasks already exist, handle conflict resolution
+            if (error.message.includes("Unique constraint failed")) {
+              await this.resolveDailyTasksConflict(taskId, localTasks);
+            } else {
+              throw error;
+            }
+          }
+        }
+        break;
+
+      case "update":
+        if (localTasks) {
+          const serverTasks = await this.updateDailyTasksOnServer(
+            taskId,
+            data || localTasks,
+            localTasks,
+          );
+          console.log(`Daily tasks ${taskId} updated on server`);
+        }
+        break;
+
+      case "delete":
+        await this.deleteDailyTasksOnServer(taskId);
+        await offlineDB.dailyTasks.delete(taskId);
+        console.log(`Daily tasks ${taskId} deleted on server`);
+        break;
+    }
+  }
+
   private async markAsConflict(item: SyncQueue) {
-    if (item.entityType === "note") {
-      await offlineDB.notes.update(item.entityId, { syncStatus: "conflict" });
+    switch (item.entityType) {
+      case "note":
+        await offlineDB.notes.update(item.entityId, { syncStatus: "conflict" });
+        break;
+      case "whiteboard":
+        // For whiteboards, we could add a conflict flag if needed
+        // For now, just log - whiteboards don't have syncStatus field
+        console.warn(
+          `Whiteboard ${item.entityId} has sync conflict after ${item.maxRetries} retries`,
+        );
+        break;
+      case "journal":
+        // Same for journal entries - log the conflict
+        console.warn(
+          `Journal ${item.entityId} has sync conflict after ${item.maxRetries} retries`,
+        );
+        break;
+      case "dailyTasks":
+        // Same for daily tasks - log the conflict
+        console.warn(
+          `Daily tasks ${item.entityId} has sync conflict after ${item.maxRetries} retries`,
+        );
+        break;
+      default:
+        console.warn(
+          `Unknown entity type ${item.entityType} has sync conflict`,
+        );
+    }
+  }
+
+  /**
+   * Attempt to intelligently resolve a sync conflict by checking server state
+   * If item exists on server and is in sync, removes from queue without marking conflict
+   */
+  private async attemptConflictResolution(item: SyncQueue): Promise<void> {
+    try {
+      switch (item.entityType) {
+        case "note":
+          await this.checkAndResolveNoteSync(item);
+          break;
+        case "whiteboard":
+          await this.checkAndResolveWhiteboardSync(item);
+          break;
+        case "journal":
+          await this.checkAndResolveJournalSync(item);
+          break;
+        case "dailyTasks":
+          await this.checkAndResolveDailyTasksSync(item);
+          break;
+        default:
+          throw new Error(`Unsupported entity type: ${item.entityType}`);
+      }
+    } catch (error) {
+      console.error(
+        `Failed to resolve ${item.entityType} ${item.entityId}:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Check if note exists on server and is properly synced
+   */
+  private async checkAndResolveNoteSync(item: SyncQueue): Promise<void> {
+    try {
+      const response = await fetch(`/api/notes/${item.entityId}`);
+
+      if (response.status === 404) {
+        // Note doesn't exist on server - need to create it
+        const localNote = await offlineDB.getNote(item.entityId);
+        if (localNote) {
+          await this.createNoteOnServer(localNote);
+        }
+      } else if (response.ok) {
+        // Note exists on server - resolve any conflicts
+        const serverNote = await response.json();
+        const localNote = await offlineDB.getNote(item.entityId);
+
+        if (localNote) {
+          const localDate = new Date(
+            localNote.updatedAt || localNote.createdAt,
+          );
+          const serverDate = new Date(
+            serverNote.updatedAt || serverNote.createdAt,
+          );
+
+          if (serverDate > localDate) {
+            // Use server version
+            await offlineDB.notes.update(item.entityId, {
+              ...serverNote,
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
+          } else if (localDate > serverDate) {
+            // Push local version
+            await fetch(`/api/notes/${item.entityId}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                title: localNote.title,
+                content: localNote.content,
+              }),
+            });
+            await offlineDB.notes.update(item.entityId, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
+          } else {
+            // Dates equal, mark synced
+            await offlineDB.notes.update(item.entityId, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
+          }
+        }
+      } else {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      // On success, remove from sync queue
+      await offlineDB.syncQueue.delete(item.id!);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  /**
+   * Check if whiteboard exists on server and is properly synced
+   */
+  private async checkAndResolveWhiteboardSync(item: SyncQueue): Promise<void> {
+    try {
+      const response = await fetch(
+        `/api/whiteboards?id=${encodeURIComponent(item.entityId)}`,
+      );
+
+      if (response.status === 404) {
+        // Whiteboard doesn't exist on server - create it
+        const localWhiteboard = await offlineDB.getWhiteboard(item.entityId);
+        if (localWhiteboard) {
+          await this.createWhiteboardOnServer(localWhiteboard);
+        }
+      } else if (response.ok) {
+        // Whiteboard exists - check for conflicts
+        const serverWhiteboard = await response.json();
+        const localWhiteboard = await offlineDB.getWhiteboard(item.entityId);
+
+        if (localWhiteboard) {
+          const localDate = new Date(
+            localWhiteboard.updatedAt || localWhiteboard.createdAt,
+          );
+          const serverDate = new Date(
+            serverWhiteboard.updatedAt || serverWhiteboard.createdAt,
+          );
+
+          if (serverDate > localDate) {
+            // Use server version
+            await offlineDB.updateWhiteboard(item.entityId, serverWhiteboard);
+          } else if (localDate > serverDate) {
+            // Push local version
+            await fetch("/api/whiteboards", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: item.entityId,
+                title: localWhiteboard.title,
+                tags: localWhiteboard.tags,
+                items: localWhiteboard.items,
+                canvasOffsetX: localWhiteboard.canvasOffsetX,
+                canvasOffsetY: localWhiteboard.canvasOffsetY,
+              }),
+            });
+          }
+          // If dates equal, local is already correct
+        }
+      } else {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      // On success, remove from sync queue
+      await offlineDB.syncQueue.delete(item.id!);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  /**
+   * Check if journal exists on server and is properly synced
+   */
+  private async checkAndResolveJournalSync(item: SyncQueue): Promise<void> {
+    try {
+      const response = await fetch(`/api/journal/${item.entityId}`);
+
+      if (response.status === 404) {
+        // Journal doesn't exist on server - create it
+        const localJournal = await offlineDB.journalEntries.get(item.entityId);
+        if (localJournal) {
+          await this.createJournalOnServer(localJournal);
+        }
+      } else if (response.ok) {
+        // Journal exists - check for conflicts
+        const serverJournal = await response.json();
+        const localJournal = await offlineDB.journalEntries.get(item.entityId);
+
+        if (localJournal) {
+          const localDate = new Date(
+            localJournal.updatedAt || localJournal.createdAt,
+          );
+          const serverDate = new Date(
+            serverJournal.updatedAt || serverJournal.createdAt,
+          );
+
+          if (serverDate > localDate) {
+            // Use server version
+            await offlineDB.journalEntries.put(serverJournal);
+          } else if (localDate > serverDate) {
+            // Push local version
+            await fetch(`/api/journal/${item.entityId}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                date: localJournal.date,
+                content: localJournal.content,
+                mood: localJournal.mood,
+                tags: localJournal.tags,
+              }),
+            });
+          }
+          // If dates equal, local is already correct
+        }
+      } else {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      // On success, remove from sync queue
+      await offlineDB.syncQueue.delete(item.id!);
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  /**
+   * Check if daily tasks exist on server and are properly synced
+   */
+  private async checkAndResolveDailyTasksSync(item: SyncQueue): Promise<void> {
+    try {
+      const localTasks = await offlineDB.dailyTasks.get(item.entityId);
+      if (!localTasks) {
+        // Local tasks deleted, remove from queue
+        await offlineDB.syncQueue.delete(item.id!);
+        return;
+      }
+
+      const response = await fetch(
+        `/api/daily-tasks?date=${encodeURIComponent(localTasks.date)}`,
+      );
+
+      if (response.status === 404) {
+        // Tasks don't exist on server - create them
+        await this.createDailyTasksOnServer(localTasks);
+      } else if (response.ok) {
+        // Tasks exist - check for conflicts
+        const serverTasks = await response.json();
+        const localDate = new Date(
+          localTasks.updatedAt || localTasks.createdAt,
+        );
+        const serverDate = new Date(
+          serverTasks.updatedAt || serverTasks.createdAt,
+        );
+
+        if (serverDate > localDate) {
+          // Use server version
+          await offlineDB.dailyTasks.put(serverTasks);
+        } else if (localDate > serverDate) {
+          // Push local version
+          await fetch("/api/daily-tasks", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tasks: localTasks.tasks,
+              categories: localTasks.categories,
+              date: localTasks.date,
+            }),
+          });
+        }
+        // If dates equal, local is already correct
+      } else {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      // On success, remove from sync queue
+      await offlineDB.syncQueue.delete(item.id!);
+    } catch (error) {
+      throw error;
     }
   }
 
@@ -263,7 +961,11 @@ export class SyncService {
     return await response.json();
   }
 
-  private async updateNoteOnServer(noteId: string, updates: any) {
+  private async updateNoteOnServer(
+    noteId: string,
+    updates: any,
+    localNote?: OfflineNote,
+  ) {
     try {
       // First try to update the note
       const response = await fetch(`/api/notes/${noteId}`, {
@@ -272,13 +974,10 @@ export class SyncService {
         body: JSON.stringify(updates),
       });
 
-      // If the note doesn't exist on the server (404 or 500), create it instead
-      if (
-        !response.ok &&
-        (response.status === 404 || response.status === 500)
-      ) {
-        console.log(`Note ${noteId} not found on server, creating it instead`);
-        return this.createNoteOnServer(updates);
+      // If the note doesn't exist on the server (404), no conflict - it's just not there yet
+      if (!response.ok && response.status === 404) {
+        console.log(`Note ${noteId} not found on server, cannot update`);
+        throw new Error(`Note ${noteId} not found on server`);
       }
 
       if (!response.ok) {
@@ -295,6 +994,215 @@ export class SyncService {
   private async deleteNoteOnServer(noteId: string) {
     const response = await fetch(`/api/notes/${noteId}`, {
       method: "DELETE",
+    });
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`);
+    }
+  }
+
+  // Whiteboard server API methods
+  private async createWhiteboardOnServer(whiteboard: any) {
+    const response = await fetch("/api/whiteboards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: whiteboard.id,
+        title: whiteboard.title,
+        tags: whiteboard.tags || [],
+        items: whiteboard.items || [],
+        canvasOffsetX: whiteboard.canvasOffsetX || 0,
+        canvasOffsetY: whiteboard.canvasOffsetY || 0,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`);
+    }
+
+    return await response.json();
+  }
+
+  private async updateWhiteboardOnServer(
+    whiteboardId: string,
+    updates: any,
+    localWhiteboard?: any,
+  ) {
+    try {
+      // First try to update the whiteboard
+      const response = await fetch("/api/whiteboards", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: whiteboardId,
+          title: updates.title,
+          tags: updates.tags,
+          items: updates.items,
+          canvasOffsetX: updates.canvasOffsetX,
+          canvasOffsetY: updates.canvasOffsetY,
+        }),
+      });
+
+      // If the whiteboard doesn't exist on server (404), don't create - that's a conflict
+      if (!response.ok && response.status === 404) {
+        console.log(
+          `Whiteboard ${whiteboardId} not found on server, cannot update`,
+        );
+        throw new Error(`Whiteboard ${whiteboardId} not found on server`);
+      }
+
+      if (!response.ok) {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error(
+        `Error updating whiteboard ${whiteboardId} on server:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  private async deleteWhiteboardOnServer(whiteboardId: string) {
+    const response = await fetch(
+      `/api/whiteboards?id=${encodeURIComponent(whiteboardId)}`,
+      {
+        method: "DELETE",
+      },
+    );
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`);
+    }
+  }
+
+  // Journal server API methods
+  private async createJournalOnServer(journal: any) {
+    const response = await fetch("/api/journal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: journal.id,
+        date: journal.date,
+        content: journal.content,
+        mood: journal.mood,
+        tags: journal.tags || [],
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`);
+    }
+
+    return await response.json();
+  }
+
+  private async updateJournalOnServer(
+    journalId: string,
+    updates: any,
+    localJournal?: any,
+  ) {
+    try {
+      // First try to update the journal entry
+      const response = await fetch(`/api/journal/${journalId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: updates.date,
+          content: updates.content,
+          mood: updates.mood,
+          tags: updates.tags,
+        }),
+      });
+
+      // If the journal doesn't exist on the server (404), don't create - that's a conflict
+      if (!response.ok && response.status === 404) {
+        console.log(`Journal ${journalId} not found on server, cannot update`);
+        throw new Error(`Journal ${journalId} not found on server`);
+      }
+
+      if (!response.ok) {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error(`Error updating journal ${journalId} on server:`, error);
+      throw error;
+    }
+  }
+
+  private async deleteJournalOnServer(journalId: string) {
+    const response = await fetch(`/api/journal/${journalId}`, {
+      method: "DELETE",
+    });
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`);
+    }
+  }
+
+  // Daily Tasks server API methods
+  private async createDailyTasksOnServer(dailyTasks: any) {
+    const response = await fetch("/api/daily-tasks", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tasks: dailyTasks.tasks,
+        categories: dailyTasks.categories,
+        date: dailyTasks.date,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`);
+    }
+
+    return await response.json();
+  }
+
+  private async updateDailyTasksOnServer(
+    taskId: string,
+    updates: any,
+    localTasks?: any,
+  ) {
+    try {
+      // Daily tasks are updated via PUT to the tasks endpoint
+      const response = await fetch("/api/daily-tasks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tasks: updates.tasks,
+          categories: updates.categories,
+          date: updates.date,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error(`Error updating daily tasks ${taskId} on server:`, error);
+      throw error;
+    }
+  }
+
+  private async deleteDailyTasksOnServer(taskId: string) {
+    // For daily tasks, we delete all tasks for a specific date
+    const localTask = await offlineDB.dailyTasks.get(taskId);
+    if (!localTask) return;
+
+    const response = await fetch("/api/daily-tasks", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: localTask.date,
+        deleteAll: true,
+      }),
     });
 
     if (!response.ok) {
@@ -380,7 +1288,7 @@ export class SyncService {
         .equals(userId)
         .and(
           (note: OfflineNote) =>
-            note.syncStatus === "pending" && !note.deletedAt
+            note.syncStatus === "pending" && !note.deletedAt,
         )
         .toArray();
 
@@ -389,7 +1297,7 @@ export class SyncService {
         .equals(userId)
         .and(
           (note: OfflineNote) =>
-            note.syncStatus === "pending" && !!note.deletedAt
+            note.syncStatus === "pending" && !!note.deletedAt,
         )
         .toArray();
 
@@ -535,6 +1443,9 @@ export class SyncService {
    * Queue offline-only notes for sync
    * This method finds all notes that exist offline but not online and adds them to the sync queue
    * Returns the number of notes added to the queue
+  /**
+   * Queue offline-only notes for sync
+   * Only queues notes that don't exist on server AND haven't been synced yet
    */
   public async queueOfflineOnlyNotes(userId: string): Promise<number> {
     if (!offlineDB) return 0;
@@ -549,10 +1460,12 @@ export class SyncService {
       // Create a set of server note IDs for quick lookup
       const serverNoteIds = new Set(serverNotes.map((note: any) => note.id));
 
-      // Find notes that exist locally but not on server
-      const offlineOnlyNotes = localNotes.filter(
-        (note: any) => !serverNoteIds.has(note.id)
-      );
+      // Find notes that exist locally but not on server AND are not synced
+      const offlineOnlyNotes = localNotes.filter((note: any) => {
+        const isNotOnServer = !serverNoteIds.has(note.id);
+        const isNotSynced = note.syncStatus !== "synced";
+        return isNotOnServer && isNotSynced;
+      });
 
       let addedCount = 0;
 
@@ -564,16 +1477,12 @@ export class SyncService {
           .equals(note.id)
           .first();
 
-        if (!existingQueueItem && note.syncStatus !== "synced") {
-          // Determine the action type based on sync status
-          const action = note.syncStatus === "pending" ? "update" : "create";
-
-          await offlineDB.addToSyncQueue(action, "note", note.id, note);
+        if (!existingQueueItem) {
+          // Only queue as "create" since these notes don't exist on server yet
+          await offlineDB.addToSyncQueue("create", "note", note.id, note);
           addedCount++;
 
-          console.log(
-            `Added note ${note.id} to sync queue (action: ${action})`
-          );
+          console.log(`Added note ${note.id} to sync queue (offline-only)`);
         }
       }
 
@@ -619,12 +1528,12 @@ export class SyncService {
           });
           resetCount++;
           console.log(
-            `Reset retry count for ${item.entityType} ${item.entityId}`
+            `Reset retry count for ${item.entityType} ${item.entityId}`,
           );
         } catch (error: any) {
           console.error(
             `Failed to reset ${item.entityType} ${item.entityId}:`,
-            error
+            error,
           );
           errors.push({
             entityId: item.entityId,

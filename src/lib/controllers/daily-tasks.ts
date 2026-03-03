@@ -245,6 +245,11 @@ export async function deleteTask(
 
   const tasks = existing.tasks.filter((task) => task.id !== taskId);
 
+  // If no tasks remain, delete the entire entry instead of saving empty array
+  if (tasks.length === 0) {
+    return deleteDailyTasksEntry(userId, targetDate);
+  }
+
   return saveDailyTasks(userId, tasks, existing.categories, targetDate);
 }
 
@@ -355,4 +360,24 @@ export async function copyIncompleteTasks(
     categories,
     toDate,
   );
+}
+
+/**
+ * Delete the entire daily tasks entry for a date
+ */
+export async function deleteDailyTasksEntry(
+  userId: string,
+  date?: string,
+): Promise<null> {
+  const targetDate = date || getTodayDateString();
+
+  await prisma.note.deleteMany({
+    where: {
+      userId,
+      type: NoteType.TODO,
+      date: targetDate,
+    },
+  });
+
+  return null; // Return null to indicate the entry was completely deleted
 }

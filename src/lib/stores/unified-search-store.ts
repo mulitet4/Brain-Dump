@@ -10,6 +10,23 @@ import type {
   WhiteboardSearchItem,
 } from "@/lib/types/search";
 
+// ============================================
+// CONSTANTS
+// ============================================
+
+/** Debounce delay for search input (ms) */
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** Cache staleness threshold - 10 minutes (increased from 5 for fewer API calls) */
+const CACHE_STALE_THRESHOLD_MS = 10 * 60 * 1000;
+
+/** Minimum time between background syncs (ms) */
+const MIN_SYNC_INTERVAL_MS = 60 * 1000;
+
+// ============================================
+// HELPERS
+// ============================================
+
 /**
  * Helper to generate preview text from content
  */
@@ -35,6 +52,34 @@ function formatJournalDate(dateStr: string): string {
   });
 }
 
+// ============================================
+// DEBOUNCE UTILITY
+// ============================================
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Debounce a function call
+ */
+function debounce<T extends (...args: unknown[]) => void>(
+  fn: T,
+  delay: number,
+): (...args: Parameters<T>) => void {
+  return (...args: Parameters<T>) => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+    }
+    debounceTimer = setTimeout(() => {
+      fn(...args);
+      debounceTimer = null;
+    }, delay);
+  };
+}
+
+// ============================================
+// STATE INTERFACE
+// ============================================
+
 interface UnifiedSearchState {
   query: string;
   results: SearchableItem[];
@@ -43,23 +88,49 @@ interface UnifiedSearchState {
   recentSearches: string[];
   // Track if we're doing a background refresh
   isBackgroundSyncing: boolean;
-  // Track last search time to debounce
+  // Track last search time for deduplication
   lastSearchTime: number;
+  // Track last sync time to prevent excessive syncs
+  lastSyncTime: number;
+  // Cached searchable data (loaded once, searched locally)
+  cachedData: {
+    notes: NoteSearchItem[];
+    whiteboards: WhiteboardSearchItem[];
+    journals: JournalSearchItem[];
+    todos: TodoSearchItem[];
+    lastLoadedAt: number;
+  } | null;
+  // Track if initial data has been loaded
+  isInitialized: boolean;
 
   // Actions
   setQuery: (query: string) => void;
+  /** Debounced search - use this for user input */
+  debouncedSearch: (query?: string) => void;
+  /** Immediate search - use for programmatic triggers */
   search: (query?: string) => Promise<void>;
+  /** Local-only search (no API calls, instant) */
+  searchLocal: (query?: string) => void;
   setFilters: (filters: SearchFilters) => void;
   clearSearch: () => void;
   addRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
-  // Pre-warm the cache in background (call on app load)
+  /** Load all data into cache (call once on app load) */
+  loadCache: () => Promise<void>;
+  /** Pre-warm the cache by fetching from server (for authenticated users) */
   warmCache: (userId: string) => Promise<void>;
-  // Refresh cache after mutations (called by other stores)
+  /** Refresh cache after mutations (called by other stores) */
   refreshCache: (
     userId: string,
-    type?: "notes" | "journal" | "tasks",
+    type?: "notes" | "journal" | "tasks" | "whiteboards",
   ) => Promise<void>;
+  /** Optimistic UI update - remove item from results immediately */
+  removeItemOptimistically: (
+    id: string,
+    type: "note" | "whiteboard" | "journal" | "todo",
+  ) => void;
+  /** Invalidate cached data (forces reload on next search) */
+  invalidateCache: () => void;
 }
 
 /**
@@ -149,6 +220,26 @@ async function backgroundSyncTasks(userId: string): Promise<
   return [];
 }
 
+/**
+ * Background sync for whiteboards
+ */
+async function backgroundSyncWhiteboards(userId: string): Promise<any[]> {
+  try {
+    const response = await fetch("/api/whiteboards");
+    if (response.ok) {
+      const whiteboards = await response.json();
+      if (Array.isArray(whiteboards)) {
+        // Cache whiteboards with syncStatus: "synced"
+        await offlineDB.cacheWhiteboardsFromServer(userId, whiteboards);
+        return whiteboards;
+      }
+    }
+  } catch (error) {
+    console.error("[UnifiedSearch] Background sync whiteboards failed:", error);
+  }
+  return [];
+}
+
 export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
   query: "",
   results: [],
@@ -157,9 +248,163 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
   recentSearches: [],
   isBackgroundSyncing: false,
   lastSearchTime: 0,
+  lastSyncTime: 0,
+  cachedData: null,
+  isInitialized: false,
 
   setQuery: (query: string) => {
     set({ query });
+  },
+
+  /**
+   * Load all searchable data into memory cache from Dexie
+   * Call this once on app initialization for instant local search
+   */
+  loadCache: async () => {
+    const state = get();
+
+    // Skip if already loaded recently (within 30 seconds)
+    if (
+      state.cachedData &&
+      Date.now() - state.cachedData.lastLoadedAt < 30000
+    ) {
+      return;
+    }
+
+    try {
+      const userId =
+        typeof window !== "undefined"
+          ? sessionStorage.getItem("userId") || localStorage.getItem("userId")
+          : null;
+
+      if (!userId) {
+        console.warn("[UnifiedSearch] No userId found, skipping cache load");
+        return;
+      }
+
+      // Load all data from Dexie in parallel
+      const [offlineNotes, whiteboards, offlineJournals, offlineTasks] =
+        await Promise.all([
+          offlineDB.getNotes(userId),
+          offlineDB.getWhiteboards(userId, false, false), // Load whiteboards from Dexie directly
+          offlineDB.getJournalEntries(userId),
+          offlineDB.getAllDailyTasks(userId),
+        ]);
+
+      // Note: Removed relying on whiteboard store state as it might be stale
+
+      if (process.env.NODE_ENV === "development") {
+        console.log("[UnifiedSearch] Loading cache from Dexie...");
+        console.log("[UnifiedSearch] Found whiteboards:", whiteboards.length);
+        if (whiteboards.length > 0) {
+          console.log(
+            "[UnifiedSearch] Whiteboard IDs:",
+            whiteboards.map((wb) => wb.id),
+          );
+          console.log(
+            "[UnifiedSearch] Whiteboard titles:",
+            whiteboards.map((wb) => wb.title),
+          );
+        }
+      }
+
+      // Transform to search items
+      const notes: NoteSearchItem[] = offlineNotes.map((n) => ({
+        id: n.id,
+        type: "note" as const,
+        title: n.title,
+        content: n.content,
+        preview: generatePreview(n.content),
+        tags: n.tags || [],
+        createdAt: n.createdAt,
+        updatedAt: n.updatedAt,
+      }));
+
+      const whiteboardItems: WhiteboardSearchItem[] = whiteboards
+        .filter((wb) => !wb.isArchived)
+        .map((wb) => ({
+          id: wb.id,
+          type: "whiteboard" as const,
+          title: wb.title,
+          content: wb.items.map((item) => item.content).join(" "),
+          preview:
+            wb.items
+              .slice(0, 3)
+              .map((item) => generatePreview(item.content, 30))
+              .join(" • ") || "Empty whiteboard",
+          tags: wb.tags,
+          createdAt: wb.createdAt,
+          updatedAt: wb.updatedAt,
+          itemCount: wb.items.length,
+          thumbnail: wb.thumbnail,
+        }));
+
+      const journals: JournalSearchItem[] = offlineJournals.map((j) => ({
+        id: j.id,
+        type: "journal" as const,
+        title: formatJournalDate(j.date),
+        content: j.content,
+        preview: generatePreview(j.content),
+        tags: j.tags || [],
+        createdAt:
+          j.createdAt instanceof Date ? j.createdAt.toISOString() : j.createdAt,
+        updatedAt:
+          j.updatedAt instanceof Date ? j.updatedAt.toISOString() : j.updatedAt,
+        date: j.date,
+        mood: j.mood,
+      }));
+
+      const todos: TodoSearchItem[] = offlineTasks.map((dayData) => {
+        const completedCount = dayData.tasks.filter((t) => t.completed).length;
+        return {
+          id: `todo-${dayData.date}`,
+          type: "todo" as const,
+          title: dayData.date,
+          content: dayData.tasks.map((t) => t.content).join(" • "),
+          preview: dayData.tasks
+            .slice(0, 3)
+            .map((t) => t.content)
+            .join(" • "),
+          tags: [],
+          createdAt: new Date(dayData.date),
+          updatedAt: new Date(dayData.date),
+          date: dayData.date,
+          tasks: dayData.tasks.map((task) => ({
+            id: task.id,
+            content: task.content,
+            completed: task.completed,
+            completedAt: task.completedAt,
+            categoryId: task.categoryId,
+          })),
+          completedCount,
+          totalCount: dayData.tasks.length,
+          completed:
+            completedCount === dayData.tasks.length && dayData.tasks.length > 0,
+        };
+      });
+
+      set({
+        cachedData: {
+          notes,
+          whiteboards: whiteboardItems,
+          journals,
+          todos,
+          lastLoadedAt: Date.now(),
+        },
+        isInitialized: true,
+      });
+
+      if (process.env.NODE_ENV === "development") {
+        console.log("[UnifiedSearch] Cache loaded:", {
+          notes: notes.length,
+          whiteboards: whiteboardItems.length,
+          journals: journals.length,
+          todos: todos.length,
+        });
+      }
+    } catch (error) {
+      console.error("[UnifiedSearch] Cache load failed:", error);
+    }
   },
 
   /**
@@ -167,18 +412,29 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
    * Call this on app initialization for authenticated users
    */
   warmCache: async (userId: string) => {
+    const state = get();
     const isOnline = typeof navigator !== "undefined" && navigator.onLine;
+
+    // Skip if offline or synced recently
     if (!isOnline) return;
+    if (Date.now() - state.lastSyncTime < MIN_SYNC_INTERVAL_MS) {
+      if (process.env.NODE_ENV === "development") {
+        console.log("[UnifiedSearch] Skipping warmCache - synced recently");
+      }
+      return;
+    }
 
     set({ isBackgroundSyncing: true });
 
     try {
       // Check which caches are stale and fetch in parallel
-      const [notesStale, journalStale, tasksStale] = await Promise.all([
-        offlineDB.isCacheStale("notes", userId),
-        offlineDB.isCacheStale("journal", userId),
-        offlineDB.isCacheStale("tasks", userId),
-      ]);
+      const [notesStale, journalStale, tasksStale, whiteboardsStale] =
+        await Promise.all([
+          offlineDB.isCacheStale("notes", userId),
+          offlineDB.isCacheStale("journal", userId),
+          offlineDB.isCacheStale("tasks", userId),
+          offlineDB.isCacheStale("whiteboards", userId),
+        ]);
 
       const syncPromises: Promise<unknown>[] = [];
 
@@ -191,13 +447,23 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       if (tasksStale) {
         syncPromises.push(backgroundSyncTasks(userId));
       }
+      if (whiteboardsStale) {
+        syncPromises.push(backgroundSyncWhiteboards(userId));
+      }
 
       if (syncPromises.length > 0) {
         await Promise.allSettled(syncPromises);
+
+        // Reload cache after server sync
+        set({ cachedData: null });
+        await get().loadCache();
+
         if (process.env.NODE_ENV === "development") {
           console.log("[UnifiedSearch] Cache warmed successfully");
         }
       }
+
+      set({ lastSyncTime: Date.now() });
     } catch (error) {
       console.error("[UnifiedSearch] Cache warming failed:", error);
     } finally {
@@ -205,10 +471,127 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
     }
   },
 
-  search: async (queryOverride?: string) => {
+  /**
+   * Local-only search - searches cached data without any API calls
+   * Use this for instant search results while typing
+   */
+  searchLocal: (queryOverride?: string) => {
     const state = get();
     const query = queryOverride ?? state.query;
     const filters = state.activeFilters;
+    const cached = state.cachedData;
+
+    // If no cache, trigger async load and return
+    if (!cached) {
+      get()
+        .loadCache()
+        .then(() => get().searchLocal(query));
+      return;
+    }
+
+    const searchTerms = query
+      .toLowerCase()
+      .split(" ")
+      .filter((term) => term.length > 0);
+
+    const typesToSearch = filters.types || [
+      "note",
+      "whiteboard",
+      "todo",
+      "journal",
+    ];
+
+    const allResults: SearchableItem[] = [];
+
+    // Filter helper
+    const matchesSearch = (searchableText: string, tags: string[]): boolean => {
+      if (searchTerms.length === 0) return true;
+      const fullText = `${searchableText} ${tags.join(" ")}`.toLowerCase();
+      return searchTerms.every((term) => fullText.includes(term));
+    };
+
+    const matchesTags = (itemTags: string[]): boolean => {
+      if (!filters.tags || filters.tags.length === 0) return true;
+      return filters.tags.some((tag) => itemTags.includes(tag));
+    };
+
+    // Search each type
+    if (typesToSearch.includes("note")) {
+      for (const note of cached.notes) {
+        if (
+          matchesSearch(`${note.title} ${note.content}`, note.tags) &&
+          matchesTags(note.tags)
+        ) {
+          allResults.push(note);
+        }
+      }
+    }
+
+    if (typesToSearch.includes("whiteboard")) {
+      for (const wb of cached.whiteboards) {
+        if (
+          matchesSearch(`${wb.title} ${wb.content}`, wb.tags) &&
+          matchesTags(wb.tags)
+        ) {
+          allResults.push(wb);
+        }
+      }
+    }
+
+    if (typesToSearch.includes("journal")) {
+      for (const journal of cached.journals) {
+        if (
+          matchesSearch(journal.content, journal.tags) &&
+          matchesTags(journal.tags)
+        ) {
+          allResults.push(journal);
+        }
+      }
+    }
+
+    if (typesToSearch.includes("todo")) {
+      for (const todo of cached.todos) {
+        // Filter by completed status if specified
+        if (filters.includeCompleted === false) {
+          const incompleteTasks = todo.tasks.filter((t) => !t.completed);
+          if (incompleteTasks.length === 0) continue;
+        }
+
+        if (matchesSearch(todo.content, [])) {
+          allResults.push(todo);
+        }
+      }
+    }
+
+    // Sort by updatedAt descending
+    allResults.sort((a, b) => {
+      const dateA = new Date(a.updatedAt).getTime();
+      const dateB = new Date(b.updatedAt).getTime();
+      return dateB - dateA;
+    });
+
+    set({ results: allResults, query });
+
+    if (query.trim()) {
+      get().addRecentSearch(query.trim());
+    }
+  },
+
+  /**
+   * Debounced search - delays execution to prevent excessive calls while typing
+   */
+  debouncedSearch: debounce((query?: string) => {
+    const state = useUnifiedSearchStore.getState();
+    state.searchLocal(query);
+  }, SEARCH_DEBOUNCE_MS),
+
+  /**
+   * Full search with background sync check
+   * Use this for initial load or explicit refresh
+   */
+  search: async (queryOverride?: string) => {
+    const state = get();
+    const searchQuery = queryOverride ?? state.query;
 
     set({ isSearching: true, lastSearchTime: Date.now() });
 
@@ -234,343 +617,72 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         userId && userId !== guestId && !userId.startsWith("guest-");
       const isOnline = typeof navigator !== "undefined" && navigator.onLine;
 
-      if (process.env.NODE_ENV === "development") {
-        console.log("[UnifiedSearch] Starting cache-first search:", {
-          query,
-          userId: userId.substring(0, 8) + "...",
-          isAuthenticated,
-          isOnline,
-        });
+      // Load cache if not initialized
+      if (!state.cachedData) {
+        await get().loadCache();
       }
 
-      const allResults: SearchableItem[] = [];
-      const searchTerms = query
-        .toLowerCase()
-        .split(" ")
-        .filter((term) => term.length > 0);
+      // Use local search for instant results
+      get().searchLocal(searchQuery);
 
-      const typesToSearch = filters.types || [
-        "note",
-        "whiteboard",
-        "todo",
-        "journal",
-      ];
+      // Check if we need background sync (only for authenticated users online)
+      if (isAuthenticated && isOnline) {
+        const lastSync = state.lastSyncTime;
+        const timeSinceSync = Date.now() - lastSync;
 
-      // Track which types need background sync
-      const staleTypes: Array<"notes" | "journal" | "tasks"> = [];
+        // Only sync if enough time has passed
+        if (timeSinceSync > MIN_SYNC_INTERVAL_MS) {
+          const staleTypes: Array<"notes" | "journal" | "tasks"> = [];
 
-      // 1. Search NOTES - CACHE FIRST, then background sync if stale
-      if (typesToSearch.includes("note")) {
-        try {
-          // Always read from cache first for instant results
-          const offlineNotes = await offlineDB.getNotes(userId);
-          let notes = offlineNotes.map((n) => ({
-            id: n.id,
-            title: n.title,
-            content: n.content,
-            tags: n.tags || [],
-            createdAt: n.createdAt,
-            updatedAt: n.updatedAt,
-          }));
+          const [notesStale, journalStale, tasksStale] = await Promise.all([
+            offlineDB.isCacheStale("notes", userId),
+            offlineDB.isCacheStale("journal", userId),
+            offlineDB.isCacheStale("tasks", userId),
+          ]);
 
-          if (process.env.NODE_ENV === "development") {
-            console.log(`[UnifiedSearch] Using ${notes.length} cached notes`);
+          if (notesStale) staleTypes.push("notes");
+          if (journalStale) staleTypes.push("journal");
+          if (tasksStale) staleTypes.push("tasks");
+
+          // Trigger background sync without blocking
+          if (staleTypes.length > 0) {
+            set({ isBackgroundSyncing: true });
+
+            Promise.allSettled(
+              staleTypes.map((type) => {
+                switch (type) {
+                  case "notes":
+                    return backgroundSyncNotes(userId);
+                  case "journal":
+                    return backgroundSyncJournal(userId);
+                  case "tasks":
+                    return backgroundSyncTasks(userId);
+                }
+              }),
+            )
+              .then(() => {
+                // Reload cache and re-search after sync
+                set({ cachedData: null, lastSyncTime: Date.now() });
+                get()
+                  .loadCache()
+                  .then(() => {
+                    get().searchLocal(searchQuery);
+                  });
+              })
+              .finally(() => {
+                set({ isBackgroundSyncing: false });
+                if (process.env.NODE_ENV === "development") {
+                  console.log(
+                    "[UnifiedSearch] Background sync completed for:",
+                    staleTypes,
+                  );
+                }
+              });
           }
-
-          // Check if we need background sync (for authenticated users online)
-          if (isAuthenticated && isOnline) {
-            const isStale = await offlineDB.isCacheStale("notes", userId);
-            if (isStale || notes.length === 0) {
-              staleTypes.push("notes");
-            }
-          }
-
-          // Filter notes by search terms
-          const matchingNotes = notes.filter((note) => {
-            if (searchTerms.length === 0) return true;
-            const searchableText =
-              `${note.title} ${note.content} ${note.tags.join(" ")}`.toLowerCase();
-            return searchTerms.every((term) => searchableText.includes(term));
-          });
-
-          for (const note of matchingNotes) {
-            if (filters.tags && filters.tags.length > 0) {
-              if (!filters.tags.some((tag) => note.tags.includes(tag))) {
-                continue;
-              }
-            }
-
-            const noteItem: NoteSearchItem = {
-              id: note.id,
-              type: "note",
-              title: note.title,
-              content: note.content,
-              preview: generatePreview(note.content),
-              tags: note.tags,
-              createdAt: note.createdAt,
-              updatedAt: note.updatedAt,
-            };
-            allResults.push(noteItem);
-          }
-        } catch (error) {
-          console.error("[UnifiedSearch] Notes search error:", error);
         }
       }
 
-      // 2. Search WHITEBOARDS - Use whiteboard store (already handles caching)
-      if (typesToSearch.includes("whiteboard")) {
-        try {
-          let whiteboards = useWhiteboardStore.getState().whiteboards;
-
-          // Trigger fetch only if store is empty
-          if (whiteboards.length === 0 && isAuthenticated && isOnline) {
-            await useWhiteboardStore.getState().fetchWhiteboards(true);
-            whiteboards = useWhiteboardStore.getState().whiteboards;
-          }
-
-          if (process.env.NODE_ENV === "development") {
-            console.log(
-              `[UnifiedSearch] Searching ${whiteboards.length} whiteboards`,
-            );
-          }
-
-          const matchingWhiteboards = whiteboards.filter((wb) => {
-            if (wb.isArchived && !filters.includeArchived) return false;
-            if (searchTerms.length === 0) return true;
-
-            const itemsContent = wb.items.map((item) => item.content).join(" ");
-            const searchableText =
-              `${wb.title} ${itemsContent} ${wb.tags.join(" ")}`.toLowerCase();
-            return searchTerms.every((term) => searchableText.includes(term));
-          });
-
-          for (const wb of matchingWhiteboards) {
-            if (filters.tags && filters.tags.length > 0) {
-              if (!filters.tags.some((tag) => wb.tags.includes(tag))) {
-                continue;
-              }
-            }
-
-            const itemsPreview = wb.items
-              .slice(0, 3)
-              .map((item) => generatePreview(item.content, 30))
-              .join(" • ");
-
-            const whiteboardItem: WhiteboardSearchItem = {
-              id: wb.id,
-              type: "whiteboard",
-              title: wb.title,
-              content: wb.items.map((item) => item.content).join(" "),
-              preview: itemsPreview || "Empty whiteboard",
-              tags: wb.tags,
-              createdAt: wb.createdAt,
-              updatedAt: wb.updatedAt,
-              itemCount: wb.items.length,
-              thumbnail: wb.thumbnail,
-            };
-            allResults.push(whiteboardItem);
-          }
-        } catch (error) {
-          console.error("[UnifiedSearch] Whiteboards search error:", error);
-        }
-      }
-
-      // 3. Search JOURNAL entries - CACHE FIRST
-      if (typesToSearch.includes("journal")) {
-        try {
-          // Read from cache first
-          const offlineJournals = await offlineDB.getJournalEntries(userId);
-          let journalEntries = offlineJournals.map((j) => ({
-            id: j.id,
-            date: j.date,
-            content: j.content,
-            mood: j.mood,
-            tags: j.tags || [],
-            createdAt:
-              j.createdAt instanceof Date
-                ? j.createdAt.toISOString()
-                : j.createdAt,
-            updatedAt:
-              j.updatedAt instanceof Date
-                ? j.updatedAt.toISOString()
-                : j.updatedAt,
-          }));
-
-          if (process.env.NODE_ENV === "development") {
-            console.log(
-              `[UnifiedSearch] Using ${journalEntries.length} cached journal entries`,
-            );
-          }
-
-          // Check if we need background sync
-          if (isAuthenticated && isOnline) {
-            const isStale = await offlineDB.isCacheStale("journal", userId);
-            if (isStale || journalEntries.length === 0) {
-              staleTypes.push("journal");
-            }
-          }
-
-          const matchingJournals = journalEntries.filter((entry) => {
-            if (searchTerms.length === 0) return true;
-            const searchableText =
-              `${entry.content} ${entry.tags?.join(" ") || ""}`.toLowerCase();
-            return searchTerms.every((term) => searchableText.includes(term));
-          });
-
-          for (const entry of matchingJournals) {
-            if (filters.tags && filters.tags.length > 0) {
-              if (
-                !filters.tags.some((tag) => (entry.tags || []).includes(tag))
-              ) {
-                continue;
-              }
-            }
-
-            const journalItem: JournalSearchItem = {
-              id: entry.id,
-              type: "journal",
-              title: formatJournalDate(entry.date),
-              content: entry.content,
-              preview: generatePreview(entry.content),
-              tags: entry.tags || [],
-              createdAt: entry.createdAt,
-              updatedAt: entry.updatedAt,
-              date: entry.date,
-              mood: entry.mood,
-            };
-            allResults.push(journalItem);
-          }
-        } catch (error) {
-          console.error("[UnifiedSearch] Journal search error:", error);
-        }
-      }
-
-      // 4. Search TODOS - CACHE FIRST (grouped by date)
-      if (typesToSearch.includes("todo")) {
-        try {
-          // Read from cache first
-          const offlineTasks = await offlineDB.getAllDailyTasks(userId);
-
-          if (process.env.NODE_ENV === "development") {
-            console.log(
-              `[UnifiedSearch] Using ${offlineTasks.length} cached task days`,
-            );
-          }
-
-          // Check if we need background sync
-          if (isAuthenticated && isOnline) {
-            const isStale = await offlineDB.isCacheStale("tasks", userId);
-            if (isStale || offlineTasks.length === 0) {
-              staleTypes.push("tasks");
-            }
-          }
-
-          // Filter and group tasks by date
-          for (const dayData of offlineTasks) {
-            // Filter tasks for this day based on search terms
-            const matchingTasks = dayData.tasks.filter((task) => {
-              if (filters.includeCompleted === false && task.completed) {
-                return false;
-              }
-              if (searchTerms.length === 0) return true;
-
-              const searchableText = task.content.toLowerCase();
-              return searchTerms.every((term) => searchableText.includes(term));
-            });
-
-            // Skip this day if no tasks match
-            if (matchingTasks.length === 0) continue;
-
-            const completedCount = matchingTasks.filter(
-              (t) => t.completed,
-            ).length;
-            const allContent = matchingTasks.map((t) => t.content).join(" • ");
-
-            const todoItem: TodoSearchItem = {
-              id: `todo-${dayData.date}`, // Use date as unique ID for grouped item
-              type: "todo",
-              title: dayData.date,
-              content: allContent,
-              preview: matchingTasks
-                .slice(0, 3)
-                .map((t) => t.content)
-                .join(" • "),
-              tags: [],
-              createdAt: new Date(dayData.date),
-              updatedAt: new Date(dayData.date),
-              date: dayData.date,
-              tasks: matchingTasks.map((task) => ({
-                id: task.id,
-                content: task.content,
-                completed: task.completed,
-                completedAt: task.completedAt,
-                categoryId: task.categoryId,
-              })),
-              completedCount,
-              totalCount: matchingTasks.length,
-              // Legacy fields (deprecated but kept for compatibility)
-              completed:
-                completedCount === matchingTasks.length &&
-                matchingTasks.length > 0,
-            };
-            allResults.push(todoItem);
-          }
-        } catch (error) {
-          console.error("[UnifiedSearch] Tasks search error:", error);
-        }
-      }
-
-      // Sort all results by updatedAt descending
-      allResults.sort((a, b) => {
-        const dateA = new Date(a.updatedAt).getTime();
-        const dateB = new Date(b.updatedAt).getTime();
-        return dateB - dateA;
-      });
-
-      if (process.env.NODE_ENV === "development") {
-        console.log(`[UnifiedSearch] Total results: ${allResults.length}`, {
-          notes: allResults.filter((r) => r.type === "note").length,
-          whiteboards: allResults.filter((r) => r.type === "whiteboard").length,
-          journals: allResults.filter((r) => r.type === "journal").length,
-          todos: allResults.filter((r) => r.type === "todo").length,
-          staleTypes,
-        });
-      }
-
-      // Set results immediately (cache-first)
-      set({ results: allResults, isSearching: false });
-
-      if (query.trim()) {
-        get().addRecentSearch(query.trim());
-      }
-
-      // Trigger background sync for stale content types
-      // This will update the cache for next search
-      if (staleTypes.length > 0 && isAuthenticated && isOnline) {
-        set({ isBackgroundSyncing: true });
-
-        // Run background syncs without blocking
-        Promise.allSettled(
-          staleTypes.map((type) => {
-            switch (type) {
-              case "notes":
-                return backgroundSyncNotes(userId);
-              case "journal":
-                return backgroundSyncJournal(userId);
-              case "tasks":
-                return backgroundSyncTasks(userId);
-            }
-          }),
-        ).finally(() => {
-          set({ isBackgroundSyncing: false });
-          if (process.env.NODE_ENV === "development") {
-            console.log(
-              "[UnifiedSearch] Background sync completed for:",
-              staleTypes,
-            );
-          }
-        });
-      }
+      set({ isSearching: false });
     } catch (error) {
       console.error("[UnifiedSearch] Search error:", error);
       set({ results: [], isSearching: false });
@@ -604,10 +716,19 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
    */
   refreshCache: async (
     userId: string,
-    type?: "notes" | "journal" | "tasks",
+    type?: "notes" | "journal" | "tasks" | "whiteboards",
   ) => {
     const isOnline = typeof navigator !== "undefined" && navigator.onLine;
-    if (!isOnline) return;
+
+    // Invalidate in-memory cache first (always, regardless of online status)
+    // This ensures local mutations are reflected
+    set({ cachedData: null });
+
+    if (!isOnline) {
+      // Offline: just reload from Dexie
+      await get().loadCache();
+      return;
+    }
 
     try {
       // If specific type provided, only refresh that type
@@ -617,14 +738,20 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         await backgroundSyncJournal(userId);
       } else if (type === "tasks") {
         await backgroundSyncTasks(userId);
+      } else if (type === "whiteboards") {
+        await backgroundSyncWhiteboards(userId);
       } else {
         // Refresh all types in parallel
         await Promise.allSettled([
           backgroundSyncNotes(userId),
           backgroundSyncJournal(userId),
           backgroundSyncTasks(userId),
+          backgroundSyncWhiteboards(userId),
         ]);
       }
+
+      // Reload cache after server sync
+      await get().loadCache();
 
       if (process.env.NODE_ENV === "development") {
         console.log(
@@ -633,6 +760,53 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       }
     } catch (error) {
       console.error("[UnifiedSearch] Cache refresh failed:", error);
+      // Still reload from Dexie on error
+      await get().loadCache();
     }
+  },
+
+  /**
+   * Optimistically remove an item from search results
+   * Call this BEFORE calling the delete store method for instant UI feedback
+   */
+  removeItemOptimistically: (
+    id: string,
+    type: "note" | "whiteboard" | "journal" | "todo",
+  ) => {
+    set((state) => ({
+      results: state.results.filter(
+        (item) => !(item.id === id && item.type === type),
+      ),
+      // Also remove from cached data for consistency
+      cachedData: state.cachedData
+        ? {
+            ...state.cachedData,
+            notes:
+              type === "note"
+                ? state.cachedData.notes.filter((n) => n.id !== id)
+                : state.cachedData.notes,
+            whiteboards:
+              type === "whiteboard"
+                ? state.cachedData.whiteboards.filter((w) => w.id !== id)
+                : state.cachedData.whiteboards,
+            journals:
+              type === "journal"
+                ? state.cachedData.journals.filter((j) => j.id !== id)
+                : state.cachedData.journals,
+            todos:
+              type === "todo"
+                ? state.cachedData.todos.filter((t) => t.id !== id)
+                : state.cachedData.todos,
+          }
+        : null,
+    }));
+  },
+
+  /**
+   * Invalidate cached data - forces reload on next search
+   * Call this after mutations to ensure fresh data
+   */
+  invalidateCache: () => {
+    set({ cachedData: null, isInitialized: false });
   },
 }));

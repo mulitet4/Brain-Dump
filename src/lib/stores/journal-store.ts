@@ -280,8 +280,11 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
         set({ lastSyncedAt: Date.now() });
       },
 
+      showLoadingToast: false, // Don't show loading while typing
       showSuccessToast: false, // Don't spam while typing
-      errorMessage: "Failed to save journal entry",
+      showErrorToast: true,
+      queuedMessage: "Journal entry saved locally, will sync when online",
+      revertMessage: "Failed to save journal entry, reverted changes",
     });
   },
 
@@ -348,8 +351,13 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
         set({ lastSyncedAt: Date.now() });
       },
 
+      showLoadingToast: true,
+      showSuccessToast: true,
+      showErrorToast: true,
+      loadingMessage: "Deleting journal entry...",
       successMessage: "Journal entry deleted",
-      errorMessage: "Failed to delete entry",
+      queuedMessage: "Journal entry deleted locally, will sync when online",
+      revertMessage: "Failed to delete journal entry, reverted changes",
     });
   },
 
@@ -374,6 +382,10 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
 
       const entries: JournalEntry[] = await response.json();
 
+      // Cache server data with syncStatus: "synced" - do NOT use saveJournalEntry
+      const userId = getCurrentUserId();
+      await offlineDB.cacheJournalFromServer(userId, entries as any);
+
       // Update Zustand state
       set({
         entries: entries.map((e: any) => ({
@@ -384,20 +396,6 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
         isSyncing: false,
         lastSyncedAt: Date.now(),
       });
-
-      // Update offline storage with server data
-      for (const entry of entries) {
-        await offlineDB.saveJournalEntry({
-          id: entry.id,
-          date: entry.date,
-          content: entry.content,
-          mood: entry.mood,
-          tags: entry.tags || [],
-          userId: (entry as any).userId || getCurrentUserId(),
-          createdAt: entry.createdAt, // Preserve createdAt
-          updatedAt: entry.updatedAt, // Preserve updatedAt
-        });
-      }
     } catch (error) {
       console.error("Failed to fetch journal entries:", error);
       set({ isSyncing: false, syncError: "Failed to load" });

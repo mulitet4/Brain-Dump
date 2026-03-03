@@ -10,6 +10,7 @@ import {
   deleteTask,
   toggleTaskCompletion,
   getTaskStats,
+  deleteDailyTasksEntry,
 } from "@/lib/controllers/daily-tasks";
 
 /**
@@ -191,8 +192,8 @@ export async function DELETE(req: NextRequest) {
 
     // Delete all tasks for a date
     if (deleteAll && date) {
-      // Save empty tasks array to effectively delete all tasks for the date
-      const result = await saveDailyTasks(session.user.id, [], [], date);
+      // Delete the entire entry instead of saving empty tasks
+      await deleteDailyTasksEntry(session.user.id, date);
       return NextResponse.json({ success: true, deleted: true });
     }
 

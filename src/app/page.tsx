@@ -103,8 +103,12 @@ function HomePageContent() {
     results: searchResults,
     isSearching,
     search: performSearch,
+    searchLocal,
+    debouncedSearch,
+    loadCache,
     clearSearch,
     warmCache,
+    removeItemOptimistically,
   } = useUnifiedSearchStore();
 
   const isLoading = notesLoading && status === "loading";
@@ -173,6 +177,11 @@ function HomePageContent() {
             });
           },
         );
+      } else {
+        // For returning authenticated users, trigger sync to process any pending items
+        import("@/lib/controllers/sync-service").then(({ syncService }) => {
+          syncService.triggerSync();
+        });
       }
 
       // Fetch notes from cloud (primary data)
@@ -213,17 +222,21 @@ function HomePageContent() {
   // Trigger unified search on initial load to fetch ALL content types
   useEffect(() => {
     if (!isInitialLoading && status !== "loading") {
-      // Trigger search with empty query to load all content for browsing
-      performSearch("");
+      // Load cache and trigger initial search with empty query
+      loadCache().then(() => {
+        performSearch("");
+      });
     }
-  }, [isInitialLoading, status, performSearch]);
+  }, [isInitialLoading, status, loadCache, performSearch]);
 
-  // Filter notes based on search query and selected tags (also triggers unified search)
+  // Filter notes based on search query and selected tags
+  // Use debounced search for typing to reduce computation
   useEffect(() => {
     let filtered = notes;
 
-    // Always trigger unified search (empty query = show all)
-    performSearch(searchQuery);
+    // Use debounced search for user input (300ms delay)
+    // This prevents excessive filtering while typing
+    debouncedSearch(searchQuery);
 
     if (searchQuery.trim()) {
       // Also filter notes locally for immediate feedback
@@ -248,7 +261,7 @@ function HomePageContent() {
     );
 
     setFilteredNotes(filtered);
-  }, [searchQuery, selectedTags, notes, performSearch]);
+  }, [searchQuery, selectedTags, notes, debouncedSearch]);
 
   // Handle search toggle
   const handleSearchToggle = useCallback(() => {
@@ -450,49 +463,85 @@ function HomePageContent() {
   const handleDeleteWhiteboard = useCallback(
     async (whiteboardId: string) => {
       try {
+        // Optimistic UI update - remove from search results immediately
+        removeItemOptimistically(whiteboardId, "whiteboard");
+
+        // Call store delete method (mutation handler shows loading toast)
         await deleteWhiteboard(whiteboardId);
-        toast.success("Whiteboard deleted");
-        // Refresh search to update results
-        performSearch(searchQuery);
+
+        // Force refresh search results to ensure consistency
+        searchLocal(searchQuery);
       } catch (error) {
         console.error("Failed to delete whiteboard:", error);
         toast.error("Failed to delete whiteboard");
+        // Refresh to restore item if delete failed
+        searchLocal(searchQuery);
       }
     },
-    [deleteWhiteboard, performSearch, searchQuery],
+    [deleteWhiteboard, searchLocal, searchQuery, removeItemOptimistically],
   );
 
   const handleDeleteJournal = useCallback(
     async (date: string) => {
       try {
+        // Find the journal entry ID from search results
+        const journalItem = searchResults.find(
+          (item) => item.type === "journal" && (item as any).date === date,
+        );
+
+        if (journalItem) {
+          // Optimistic UI update - remove from search results immediately
+          removeItemOptimistically(journalItem.id, "journal");
+        }
+
+        // Call store delete method (mutation handler shows loading toast)
         await deleteJournalEntry(date);
-        toast.success("Journal entry deleted");
-        // Refresh search to update results
-        performSearch(searchQuery);
+
+        // No need to refresh - optimistic update already removed the item
       } catch (error) {
         console.error("Failed to delete journal entry:", error);
         toast.error("Failed to delete journal entry");
+        // Refresh to restore item if delete failed
+        searchLocal(searchQuery);
       }
     },
-    [deleteJournalEntry, performSearch, searchQuery],
+    [
+      deleteJournalEntry,
+      searchLocal,
+      searchQuery,
+      removeItemOptimistically,
+      searchResults,
+    ],
   );
 
   const handleDeleteDailyTask = useCallback(
     async (date: string) => {
       try {
+        // Find the todo item ID from search results
+        const todoItem = searchResults.find(
+          (item) => item.type === "todo" && (item as any).date === date,
+        );
+
+        if (todoItem) {
+          // Optimistic UI update - remove from search results immediately
+          removeItemOptimistically(todoItem.id, "todo");
+        }
+
         // Use the dedicated deleteTasksForDate function that doesn't require
         // tasks to be pre-loaded in the store
         const store = useDailyTasksStore.getState();
         await store.deleteTasksForDate(date);
-        // Toast is shown by the store function
-        // Refresh search to update results
-        performSearch(searchQuery);
+        // Toast is shown by the store function via mutation handler
+
+        // No need to refresh - optimistic update already removed the item
       } catch (error) {
         console.error("Failed to delete daily tasks:", error);
         toast.error("Failed to delete daily tasks");
+        // Refresh to restore item if delete failed
+        searchLocal(searchQuery);
       }
     },
-    [performSearch, searchQuery],
+    [searchLocal, searchQuery, removeItemOptimistically, searchResults],
   );
 
   const handleMergeNotes = async () => {

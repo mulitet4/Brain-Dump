@@ -533,6 +533,106 @@ export class OfflineDatabase extends Dexie {
     await this.setCacheTimestamp("tasks", userId);
   }
 
+  /**
+   * Bulk upsert whiteboards from server (replaces/updates local cache)
+   */
+  async cacheWhiteboardsFromServer(
+    userId: string,
+    whiteboards: Array<{
+      id: string;
+      title: string;
+      tags?: string[];
+      items?: Array<{
+        id: string;
+        type: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        zIndex: number;
+        rotation?: number;
+        content: string;
+        style?: any;
+      }>;
+      whiteboardItems?: Array<{
+        id: string;
+        type: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        zIndex: number;
+        rotation?: number;
+        content: string;
+        style?: any;
+      }>;
+      canvasOffsetX?: number;
+      canvasOffsetY?: number;
+      isArchived?: boolean;
+      gridEnabled?: boolean;
+      source?: "web" | "mobile" | "api";
+      createdAt: Date | string;
+      updatedAt: Date | string;
+    }>,
+  ): Promise<void> {
+    await this.transaction("rw", this.whiteboards, async () => {
+      for (const whiteboard of whiteboards) {
+        const existing = await this.whiteboards.get(whiteboard.id);
+        // Only update if server data is newer or doesn't exist locally
+        if (
+          !existing ||
+          existing.syncStatus === "synced" ||
+          new Date(whiteboard.updatedAt) > new Date(existing.updatedAt)
+        ) {
+          // Map server items to OfflineWhiteboardItem format
+          // Server can return items as either 'items' or 'whiteboardItems'
+          const serverItems =
+            whiteboard.items || whiteboard.whiteboardItems || [];
+          const mappedItems: OfflineWhiteboardItem[] = serverItems.map(
+            (item) => ({
+              id: item.id,
+              whiteboardId: whiteboard.id,
+              type: (item.type as any) || "note",
+              x: item.x,
+              y: item.y,
+              width: item.width,
+              height: item.height,
+              zIndex: item.zIndex,
+              rotation: item.rotation || 0,
+              content: item.content,
+              style: item.style,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            }),
+          );
+
+          await this.whiteboards.put({
+            id: whiteboard.id,
+            title: whiteboard.title,
+            userId,
+            tags: whiteboard.tags || [],
+            items: mappedItems,
+            canvasOffsetX: whiteboard.canvasOffsetX || 0,
+            canvasOffsetY: whiteboard.canvasOffsetY || 0,
+            isArchived: whiteboard.isArchived || false,
+            gridEnabled: whiteboard.gridEnabled !== false,
+            source: whiteboard.source || "web",
+            createdAt:
+              whiteboard.createdAt instanceof Date
+                ? whiteboard.createdAt
+                : new Date(whiteboard.createdAt),
+            updatedAt:
+              whiteboard.updatedAt instanceof Date
+                ? whiteboard.updatedAt
+                : new Date(whiteboard.updatedAt),
+            syncStatus: "synced",
+          });
+        }
+      }
+    });
+    await this.setCacheTimestamp("whiteboards", userId);
+  }
+
   // Note management methods
   async createNote(
     title: string,
@@ -701,7 +801,14 @@ export class OfflineDatabase extends Dexie {
     const whiteboard = await this.whiteboards.get(id);
     if (!whiteboard) throw new Error("Whiteboard not found");
 
-    await this.whiteboards.update(id, updates);
+    // Add updatedAt and syncStatus to the updates
+    const updateData = {
+      ...updates,
+      updatedAt: new Date(),
+      syncStatus: "pending" as const,
+    };
+
+    await this.whiteboards.update(id, updateData);
 
     const updatedWhiteboard = await this.whiteboards.get(id);
     if (updatedWhiteboard) {
@@ -715,11 +822,8 @@ export class OfflineDatabase extends Dexie {
     const whiteboard = await this.whiteboards.get(id);
     if (!whiteboard) throw new Error("Whiteboard not found");
 
-    // Soft delete
-    await this.whiteboards.update(id, {
-      deletedAt: new Date(),
-      syncStatus: "pending",
-    });
+    // Hard delete to match server behavior
+    await this.whiteboards.delete(id);
     await this.addToSyncQueue("delete", "whiteboard", id);
 
     return true;
@@ -732,10 +836,6 @@ export class OfflineDatabase extends Dexie {
   ) {
     let collection = this.whiteboards.where("userId").equals(userId);
 
-    if (!includeDeleted) {
-      collection = collection.and((wb) => !wb.deletedAt);
-    }
-
     if (!includeArchived) {
       collection = collection.and((wb) => !wb.isArchived);
     }
@@ -744,8 +844,7 @@ export class OfflineDatabase extends Dexie {
   }
 
   async getWhiteboard(id: string) {
-    const whiteboard = await this.whiteboards.get(id);
-    return whiteboard && !whiteboard.deletedAt ? whiteboard : null;
+    return await this.whiteboards.get(id);
   }
 
   // Search whiteboards by title or content

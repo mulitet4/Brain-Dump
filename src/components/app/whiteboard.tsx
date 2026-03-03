@@ -8,7 +8,15 @@ import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Link from "@tiptap/extension-link";
-import { X, Plus, Check, ArrowLeft, Pencil, AlertCircle } from "lucide-react";
+import {
+  X,
+  Plus,
+  Check,
+  ArrowLeft,
+  Pencil,
+  AlertCircle,
+  Save,
+} from "lucide-react";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -16,6 +24,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useWhiteboardStore } from "@/lib/stores/whiteboard-store";
 import { usePreferencesStore } from "@/lib/stores/preferences-store";
+import {
+  saveDraft,
+  loadDraft,
+  clearDraft,
+  hasDraft,
+  WhiteboardDraft,
+} from "@/lib/controllers/whiteboard-drafts";
 
 interface WhiteboardNote {
   id: string;
@@ -81,9 +96,21 @@ function NoteEditor({
     state.getEditorFontClass(),
   );
 
+  // Track if we've mounted (to avoid clamping on initial render which causes infinite loop)
+  const hasInitializedRef = useRef(false);
+
   // Ensure note stays within viewport bounds when window resizes
+  // Only clamp on actual window resize events, not on every state change
   useEffect(() => {
     const handleResize = () => {
+      // Skip on initial mount to avoid infinite loop
+      // (parent may pass slightly out-of-bounds values that get clamped,
+      // triggering state update, triggering effect re-run)
+      if (!hasInitializedRef.current) {
+        hasInitializedRef.current = true;
+        return;
+      }
+
       const canvas = noteRef.current?.parentElement;
       const canvasRect = canvas?.getBoundingClientRect();
 
@@ -106,8 +133,6 @@ function NoteEditor({
     };
 
     window.addEventListener("resize", handleResize);
-    // Run once on mount to ensure proper positioning
-    handleResize();
 
     return () => window.removeEventListener("resize", handleResize);
   }, [note.x, note.y, note.width, note.id, isMobile, onUpdate]);
@@ -268,6 +293,7 @@ function NoteEditor({
   return (
     <motion.div
       ref={noteRef}
+      data-note-editor
       initial={{ opacity: 0, scale: 0.8 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.8 }}
@@ -348,7 +374,9 @@ export function Whiteboard({
   const [maxZIndex, setMaxZIndex] = useState(1);
   const [isMobile, setIsMobile] = useState(false);
   const [title, setTitle] = useState(initialTitle);
+  const [originalTitle, setOriginalTitle] = useState(initialTitle); // Track original title for escape
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [hasDraftState, setHasDraftState] = useState(false); // Reactive draft state
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -366,14 +394,69 @@ export function Whiteboard({
     height: number;
   } | null>(null);
 
-  // Get whiteboard store for auto-save and draft indicator
-  const {
-    updateWhiteboard,
-    createWhiteboard,
-    hasUnsavedChanges,
-    markUnsaved,
-    markSaved,
-  } = useWhiteboardStore();
+  // Get whiteboard store for operations
+  const { updateWhiteboard, createWhiteboard } = useWhiteboardStore();
+
+  // Track if we've already initialized (to avoid re-running on prop changes)
+  const hasInitializedRef = useRef(false);
+  // Store initial values in refs to avoid dependency issues
+  const initialTitleRef = useRef(initialTitle);
+  const initialNotesRef = useRef(initialNotes);
+
+  // Update refs when props change (but don't trigger re-render)
+  useEffect(() => {
+    initialTitleRef.current = initialTitle;
+    initialNotesRef.current = initialNotes;
+  }, [initialTitle, initialNotes]);
+
+  // Helper to check if content is meaningful enough to save as draft
+  const hasMeaningfulContent = useCallback(() => {
+    const titleChanged =
+      title.trim() !== "" && title !== initialTitleRef.current;
+    const hasNotes = notes.length > 0;
+    const hasNotesWithContent = notes.some(
+      (note) => note.content.trim() !== "",
+    );
+
+    return titleChanged || hasNotes || hasNotesWithContent;
+  }, [title, notes]);
+
+  // Helper to check if current state has actual changes from original
+  const hasActualChanges = useCallback(() => {
+    // Title changed
+    if (title !== initialTitleRef.current) {
+      return true;
+    }
+
+    // Number of notes changed
+    if (notes.length !== (initialNotesRef.current?.length || 0)) {
+      return true;
+    }
+
+    // Notes content/position changed
+    if (notes.length > 0 && initialNotesRef.current) {
+      for (let i = 0; i < notes.length; i++) {
+        const currentNote = notes[i];
+        const originalNote = initialNotesRef.current[i];
+
+        // Check if any property differs
+        if (
+          !originalNote ||
+          currentNote.id !== originalNote.id ||
+          currentNote.content !== originalNote.content ||
+          currentNote.x !== originalNote.x ||
+          currentNote.y !== originalNote.y ||
+          currentNote.width !== originalNote.width ||
+          currentNote.height !== originalNote.height ||
+          currentNote.zIndex !== originalNote.zIndex
+        ) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }, [title, notes]);
 
   // Check if mobile
   useEffect(() => {
@@ -385,97 +468,106 @@ export function Whiteboard({
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
-  // Auto-save to localStorage (for both new and existing whiteboards)
-  // This creates a working copy that doesn't trigger sync until user clicks Save
+  // Auto-save to localStorage draft system (separate from Dexie)
+  // This creates working copies that don't sync until user clicks Save
   useEffect(() => {
-    if (notes.length === 0 && !title) return; // Don't save empty state
+    // Only save drafts if there's meaningful content
+    const hasContent = hasMeaningfulContent();
 
-    // Save working copy to localStorage
-    const draftKey = whiteboardId
-      ? `whiteboard-working-${whiteboardId}`
-      : "whiteboard-draft";
-
-    localStorage.setItem(`${draftKey}-notes`, JSON.stringify(notes));
-    localStorage.setItem(`${draftKey}-title`, title);
-    localStorage.setItem(`${draftKey}-offset`, JSON.stringify(canvasOffset));
-
-    // Mark as unsaved if it's an existing whiteboard
-    if (whiteboardId) {
-      markUnsaved();
+    if (!hasContent) {
+      // No meaningful content, clear any existing draft
+      clearDraft(whiteboardId);
+      setHasDraftState(false);
+      return;
     }
-  }, [notes, title, canvasOffset, whiteboardId, markUnsaved]);
 
-  // Load working copy from localStorage on mount
+    const draft: WhiteboardDraft = {
+      title,
+      notes,
+      canvasOffset,
+      lastModified: Date.now(),
+    };
+
+    saveDraft(whiteboardId, draft);
+
+    // Update draft state only if there are actual changes from original
+    setHasDraftState(hasActualChanges());
+  }, [
+    notes,
+    title,
+    canvasOffset,
+    whiteboardId,
+    hasMeaningfulContent,
+    hasActualChanges,
+  ]);
+
+  // Update draft status reactively
+  useEffect(() => {
+    setHasDraftState(hasDraft(whiteboardId));
+  }, [whiteboardId]);
+
+  // Load draft on mount - only runs once when whiteboard opens
   useEffect(() => {
     if (!isOpen) return;
 
-    const draftKey = whiteboardId
-      ? `whiteboard-working-${whiteboardId}`
-      : "whiteboard-draft";
+    // Prevent re-initialization if we've already loaded
+    if (hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
 
-    const savedNotes = localStorage.getItem(`${draftKey}-notes`);
-    const savedTitle = localStorage.getItem(`${draftKey}-title`);
-    const savedOffset = localStorage.getItem(`${draftKey}-offset`);
+    // Try to load draft first
+    const draft = loadDraft(whiteboardId);
 
-    // For new whiteboards (drafts), always try to restore from localStorage
-    if (!whiteboardId) {
-      if (savedTitle) {
-        setTitle(savedTitle);
-      }
+    if (draft) {
+      const loadedTitle = draft.title || initialTitleRef.current;
+      setTitle(loadedTitle);
+      setOriginalTitle(loadedTitle); // Set original title for escape
+      setNotes(draft.notes || initialNotesRef.current);
+      setCanvasOffset(draft.canvasOffset);
 
-      if (savedNotes) {
-        try {
-          const parsed = JSON.parse(savedNotes);
-          if (parsed.length > 0) {
-            setNotes(parsed);
-            setMaxZIndex(
-              Math.max(...parsed.map((n: WhiteboardNote) => n.zIndex), 1),
-            );
-          }
-        } catch (e) {
-          console.error("Failed to parse whiteboard draft notes:", e);
-        }
-      }
-
-      if (savedOffset) {
-        try {
-          const parsed = JSON.parse(savedOffset);
-          setCanvasOffset(parsed);
-        } catch (e) {
-          console.error("Failed to parse canvas offset:", e);
-        }
+      if (draft.notes.length > 0) {
+        setMaxZIndex(Math.max(...draft.notes.map((n) => n.zIndex), 1));
       }
     } else {
-      // For existing whiteboards, restore working copy if it exists
-      if (savedTitle) {
-        setTitle(savedTitle);
-      }
+      // No draft, use initial values
+      setTitle(initialTitleRef.current);
+      setOriginalTitle(initialTitleRef.current); // Set original title
+      setNotes(initialNotesRef.current);
 
-      if (savedNotes) {
-        try {
-          const parsed = JSON.parse(savedNotes);
-          if (parsed.length > 0) {
-            setNotes(parsed);
-            setMaxZIndex(
-              Math.max(...parsed.map((n: WhiteboardNote) => n.zIndex), 1),
-            );
-          }
-        } catch (e) {
-          console.error("Failed to parse whiteboard working copy notes:", e);
-        }
-      }
-
-      if (savedOffset) {
-        try {
-          const parsed = JSON.parse(savedOffset);
-          setCanvasOffset(parsed);
-        } catch (e) {
-          console.error("Failed to parse canvas offset:", e);
-        }
+      if (initialNotesRef.current.length > 0) {
+        setMaxZIndex(
+          Math.max(...initialNotesRef.current.map((n) => n.zIndex), 1),
+        );
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, whiteboardId]); // Removed initialNotes.length and initialTitle from dependencies
+  }, [isOpen, whiteboardId]);
+
+  // Handle title editing
+  const handleTitleEditStart = useCallback(() => {
+    setOriginalTitle(title); // Store current title as original
+    setIsEditingTitle(true);
+  }, [title]);
+
+  const handleTitleEditSave = useCallback(() => {
+    setIsEditingTitle(false);
+    setOriginalTitle(title); // Update original title after save
+  }, [title]);
+
+  const handleTitleEditCancel = useCallback(() => {
+    setTitle(originalTitle); // Restore original title
+    setIsEditingTitle(false);
+  }, [originalTitle]);
+
+  const handleTitleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") {
+        handleTitleEditSave();
+      }
+      if (e.key === "Escape") {
+        handleTitleEditCancel();
+      }
+    },
+    [handleTitleEditSave, handleTitleEditCancel],
+  );
 
   // Create a new note with optional custom dimensions
   const createNote = useCallback(
@@ -499,7 +591,7 @@ export function Whiteboard({
           : DEFAULT_NOTE_HEIGHT;
 
       const newNote: WhiteboardNote = {
-        id: `note-${Date.now()}`,
+        id: crypto.randomUUID(),
         content: "",
         x: noteX,
         y: noteY,
@@ -546,14 +638,32 @@ export function Whiteboard({
       // Disable drag-to-create on mobile
       if (isMobile) return;
 
-      // Only start selection if clicking on canvas or its container (not notes) and not panning
-      const target = e.target as HTMLElement;
-      const isCanvasOrContainer =
-        target === canvasRef.current ||
-        target.classList.contains("whiteboard-container") ||
-        target.classList.contains("whiteboard-empty-state");
+      // Don't start selection if shift key is pressed (reserved for panning)
+      if (e.shiftKey) return;
 
-      if (!isCanvasOrContainer || e.shiftKey) return;
+      // Check if we're clicking on a note or note content (avoid interference)
+      const target = e.target as HTMLElement;
+      const clickedOnNote = target.closest("[data-note-editor]");
+      if (clickedOnNote) return;
+
+      // Check if we're clicking on an interactive element (buttons, inputs, etc.)
+      const interactiveElements = [
+        "BUTTON",
+        "INPUT",
+        "TEXTAREA",
+        "SELECT",
+        "A",
+      ];
+      if (interactiveElements.includes(target.tagName)) return;
+
+      // Check if target or its parents have pointer-events-none or are marked as non-interactive
+      const hasPointerEventsNone = target.closest(
+        '[style*="pointer-events: none"], .pointer-events-none',
+      );
+      if (hasPointerEventsNone) return;
+
+      // Start selection - we're clicking on empty canvas area
+      e.preventDefault(); // Prevent text selection
 
       const rect = canvasRef.current!.getBoundingClientRect();
       const x = e.clientX - rect.left - canvasOffset.x;
@@ -634,8 +744,36 @@ export function Whiteboard({
     (e: React.MouseEvent) => {
       // Don't create note on click if we just finished a selection drag
       if (selectionRect) return;
+
+      // Don't create note if we're panning or on mobile (use + button instead)
+      if (isPanning || isMobile) return;
+
+      // Check if we're clicking on a note or interactive element
+      const target = e.target as HTMLElement;
+      const clickedOnNote = target.closest("[data-note-editor]");
+      if (clickedOnNote) return;
+
+      // Check for interactive elements
+      const interactiveElements = [
+        "BUTTON",
+        "INPUT",
+        "TEXTAREA",
+        "SELECT",
+        "A",
+      ];
+      if (interactiveElements.includes(target.tagName)) return;
+
+      // Create note at click position for quick single clicks
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+
+      const x = e.clientX - rect.left - canvasOffset.x;
+      const y = e.clientY - rect.top - canvasOffset.y;
+
+      // Create note with default size at click position
+      createNote(x, y);
     },
-    [selectionRect],
+    [selectionRect, isPanning, isMobile, canvasOffset, createNote],
   );
 
   // Save whiteboard - creates new or updates existing, then commits to Dexie
@@ -646,12 +784,8 @@ export function Whiteboard({
     }
 
     try {
-      const draftKey = whiteboardId
-        ? `whiteboard-working-${whiteboardId}`
-        : "whiteboard-draft";
-
       if (whiteboardId) {
-        // Update existing whiteboard in Dexie (triggers sync)
+        // Update existing whiteboard
         await updateWhiteboard(whiteboardId, {
           title,
           notes,
@@ -659,23 +793,22 @@ export function Whiteboard({
           canvasOffsetY: canvasOffset.y,
         });
 
-        // Clear working copy from localStorage after successful save
-        localStorage.removeItem(`${draftKey}-notes`);
-        localStorage.removeItem(`${draftKey}-title`);
-        localStorage.removeItem(`${draftKey}-offset`);
-
         toast.success(`Saved: ${title}`);
       } else {
-        // Create new whiteboard in Dexie (triggers sync)
-        const newWhiteboard = await createWhiteboard(title, notes);
+        // Create new whiteboard
+        const newWhiteboard = await createWhiteboard(title, notes, {
+          canvasOffsetX: canvasOffset.x,
+          canvasOffsetY: canvasOffset.y,
+        });
+
         if (newWhiteboard) {
-          // Clear draft from localStorage
-          localStorage.removeItem(`${draftKey}-notes`);
-          localStorage.removeItem(`${draftKey}-title`);
-          localStorage.removeItem(`${draftKey}-offset`);
           toast.success(`Created: ${title}`);
         }
       }
+
+      // Clear draft and update state AFTER successful save
+      clearDraft(whiteboardId);
+      setHasDraftState(false);
 
       // Call onSave callback if provided
       if (onSave) {
@@ -699,45 +832,53 @@ export function Whiteboard({
     onClose,
   ]);
 
-  // Close without saving - preserve draft unless user confirms discard
-  const clearAll = useCallback(() => {
-    const draftKey = whiteboardId
-      ? `whiteboard-working-${whiteboardId}`
-      : "whiteboard-draft";
+  // Close without saving - handle draft gracefully
+  const handleClose = useCallback(() => {
+    // Check if there are actual changes from the original
+    const changesExist = hasActualChanges();
 
-    // If it's an existing whiteboard with unsaved changes, ask for confirmation
-    if (whiteboardId && hasUnsavedChanges && notes.length > 0) {
-      const confirmDiscard = window.confirm(
-        "You have unsaved changes. Discard them?",
-      );
-      if (!confirmDiscard) return;
+    if (changesExist) {
+      // Use a more user-friendly confirmation
+      const message = whiteboardId
+        ? "You have unsaved changes. Are you sure you want to leave without saving?"
+        : "You have a draft whiteboard. Are you sure you want to discard it?";
 
-      // User confirmed - clear working copy
-      localStorage.removeItem(`${draftKey}-notes`);
-      localStorage.removeItem(`${draftKey}-title`);
-      localStorage.removeItem(`${draftKey}-offset`);
+      const shouldDiscard = window.confirm(message);
+
+      if (!shouldDiscard) {
+        return; // User chose to stay
+      }
+
+      // User confirmed - clear the draft
+      clearDraft(whiteboardId);
+      setHasDraftState(false);
     }
 
-    // For new whiteboards (drafts), don't clear - keep the draft for next time
-    // User can explicitly delete it if needed, but we preserve work by default
-
+    // Close the whiteboard
     onClose?.();
-  }, [whiteboardId, hasUnsavedChanges, notes.length, onClose]);
+  }, [whiteboardId, hasActualChanges, onClose]);
 
   // Handle canvas pan
   const handlePanStart = useCallback(
     (e: React.MouseEvent) => {
-      if (e.target === canvasRef.current && e.shiftKey) {
-        const clientX = e.clientX;
-        const clientY = e.clientY;
-        panStartRef.current = {
-          x: clientX,
-          y: clientY,
-          offsetX: canvasOffset.x,
-          offsetY: canvasOffset.y,
-        };
-        setIsPanning(true);
-      }
+      // Only start panning if Shift key is held and we're not clicking on interactive elements
+      if (!e.shiftKey) return;
+
+      const target = e.target as HTMLElement;
+      const clickedOnNote = target.closest("[data-note-editor]");
+      if (clickedOnNote) return;
+
+      e.preventDefault(); // Prevent text selection while panning
+
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      panStartRef.current = {
+        x: clientX,
+        y: clientY,
+        offsetX: canvasOffset.x,
+        offsetY: canvasOffset.y,
+      };
+      setIsPanning(true);
     },
     [canvasOffset],
   );
@@ -786,8 +927,13 @@ export function Whiteboard({
         )}
         onClick={handleCanvasClick}
         onMouseDown={(e) => {
+          // Handle panning first (Shift + drag)
           handlePanStart(e);
-          handleSelectionStart(e);
+
+          // Only handle selection if we're not panning
+          if (!e.shiftKey) {
+            handleSelectionStart(e);
+          }
         }}
       >
         {/* Notes container with pan offset */}
@@ -833,7 +979,7 @@ export function Whiteboard({
               <p className="whitespace-pre-line text-lg font-medium">
                 {isMobile
                   ? "Tap the + button to create a note"
-                  : "Drag to create a new note\nor use the + button"}
+                  : "Click to create a note\nDrag to create with custom size\nShift + drag to pan around"}
               </p>
             </div>
           </div>
@@ -844,31 +990,36 @@ export function Whiteboard({
       <div className="absolute top-0 left-0 right-0 z-[100] flex items-center justify-between p-2 sm:p-3 pointer-events-none">
         {/* Left: Back button and Title */}
         <div className="flex items-center gap-2 sm:gap-3 pointer-events-auto">
-          <ElegantButton onClick={clearAll} className="flex items-center gap-2">
+          <ElegantButton
+            onClick={handleClose}
+            className="flex items-center gap-2"
+          >
             <ArrowLeft className="size-4" />
           </ElegantButton>
 
           {/* Title with edit */}
           <div className="flex items-center gap-2">
             {isEditingTitle ? (
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onBlur={() => setIsEditingTitle(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") setIsEditingTitle(false);
-                  if (e.key === "Escape") {
-                    setTitle(initialTitle);
-                    setIsEditingTitle(false);
-                  }
-                }}
-                autoFocus
-                className="font-medium w-40 sm:w-60"
-              />
+              <div className="flex items-center gap-2">
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onBlur={handleTitleEditSave}
+                  onKeyDown={handleTitleKeyDown}
+                  onFocus={(e) => e.target.select()} // Select all text on focus
+                  autoFocus
+                  className="font-medium w-40 sm:w-60"
+                  placeholder="Whiteboard title"
+                />
+                <div className="text-xs text-muted-foreground hidden sm:block">
+                  Press Enter to save, Esc to cancel
+                </div>
+              </div>
             ) : (
               <button
-                onClick={() => setIsEditingTitle(true)}
+                onClick={handleTitleEditStart}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-md hover:bg-muted/50 transition-colors group"
+                title="Click to edit title"
               >
                 <h1 className="font-medium text-sm sm:text-base truncate max-w-[150px] sm:max-w-[300px]">
                   {title}
@@ -886,7 +1037,7 @@ export function Whiteboard({
             )}
 
             {/* Unsaved changes indicator (for existing whiteboards) */}
-            {whiteboardId && hasUnsavedChanges && (
+            {whiteboardId && hasDraftState && (
               <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-yellow-500/10 text-yellow-600 dark:text-yellow-500 text-xs">
                 <AlertCircle className="size-3" />
                 <span className="hidden sm:inline">Unsaved</span>

@@ -61,6 +61,7 @@ export async function getWhiteboard(whiteboardId: string, userId: string) {
 
 /**
  * Create a new whiteboard
+ * Uses upsert to handle case where client-generated ID might already exist
  */
 export async function createWhiteboard(
   userId: string,
@@ -73,33 +74,88 @@ export async function createWhiteboard(
     canvasOffsetY?: number;
   },
 ) {
-  return prisma.whiteboard.create({
-    data: {
-      id: options?.id || undefined,
-      title,
-      userId,
-      tags: options?.tags || [],
-      canvasOffsetX: options?.canvasOffsetX || 0,
-      canvasOffsetY: options?.canvasOffsetY || 0,
-      whiteboardItems: {
-        create: items.map((item) => ({
-          id: item.id,
-          type: item.type,
-          x: item.x,
-          y: item.y,
-          width: item.width,
-          height: item.height,
-          zIndex: item.zIndex,
-          rotation: item.rotation || 0,
-          content: item.content,
-          style: item.style,
-        })),
+  const whiteboardId = options?.id;
+
+  if (whiteboardId) {
+    // If ID is provided, use upsert to handle existing whiteboards
+    return prisma.whiteboard.upsert({
+      where: { id: whiteboardId },
+      create: {
+        id: whiteboardId,
+        title,
+        userId,
+        tags: options?.tags || [],
+        canvasOffsetX: options?.canvasOffsetX || 0,
+        canvasOffsetY: options?.canvasOffsetY || 0,
+        whiteboardItems: {
+          create: items.map((item) => ({
+            id: item.id,
+            type: item.type,
+            x: item.x,
+            y: item.y,
+            width: item.width,
+            height: item.height,
+            zIndex: item.zIndex,
+            rotation: item.rotation || 0,
+            content: item.content,
+            style: item.style,
+          })),
+        },
       },
-    },
-    include: {
-      whiteboardItems: true,
-    },
-  });
+      update: {
+        title,
+        tags: options?.tags || [],
+        canvasOffsetX: options?.canvasOffsetX || 0,
+        canvasOffsetY: options?.canvasOffsetY || 0,
+        whiteboardItems: {
+          deleteMany: {},
+          create: items.map((item) => ({
+            id: item.id,
+            type: item.type,
+            x: item.x,
+            y: item.y,
+            width: item.width,
+            height: item.height,
+            zIndex: item.zIndex,
+            rotation: item.rotation || 0,
+            content: item.content,
+            style: item.style,
+          })),
+        },
+      },
+      include: {
+        whiteboardItems: true,
+      },
+    });
+  } else {
+    // If no ID provided, let database generate it
+    return prisma.whiteboard.create({
+      data: {
+        title,
+        userId,
+        tags: options?.tags || [],
+        canvasOffsetX: options?.canvasOffsetX || 0,
+        canvasOffsetY: options?.canvasOffsetY || 0,
+        whiteboardItems: {
+          create: items.map((item) => ({
+            id: item.id,
+            type: item.type,
+            x: item.x,
+            y: item.y,
+            width: item.width,
+            height: item.height,
+            zIndex: item.zIndex,
+            rotation: item.rotation || 0,
+            content: item.content,
+            style: item.style,
+          })),
+        },
+      },
+      include: {
+        whiteboardItems: true,
+      },
+    });
+  }
 }
 
 /**

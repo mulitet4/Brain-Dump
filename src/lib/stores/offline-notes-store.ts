@@ -151,17 +151,8 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
                 // Update offline cache with server data
                 await offlineDB.clearAllNotesForUser(userId);
-                for (const note of serverNotes) {
-                  await offlineDB.createNote(
-                    note.title,
-                    note.content,
-                    userId,
-                    note.tags || [],
-                    note.id, // Preserve server ID
-                    note.createdAt, // Preserve createdAt
-                    note.updatedAt, // Preserve updatedAt
-                  );
-                }
+                // Cache server notes with syncStatus: "synced" - do NOT create them as pending
+                await offlineDB.cacheNotesFromServer(userId, serverNotes);
 
                 // Map notes with tags
                 const cloudNotesWithTags = serverNotes.map((note: any) => ({
@@ -310,10 +301,13 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             cacheKeys: [tempNoteId],
+            showLoadingToast: true,
             showSuccessToast: true,
-            successMessage: "Saved note",
             showErrorToast: true,
-            errorMessage: "Failed to save note",
+            loadingMessage: "Saving note...",
+            successMessage: "Note saved",
+            queuedMessage: "Note saved locally, will sync when online",
+            revertMessage: "Failed to save note, reverted changes",
 
             onSuccess: () => {
               // Refresh unified search cache
@@ -457,9 +451,11 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             cacheKeys: [noteId],
-            showSuccessToast: false, // Don't show toast for updates (too noisy)
+            showLoadingToast: false, // Don't show loading for updates (too noisy during typing)
+            showSuccessToast: false, // Don't show success toast for updates (too noisy)
             showErrorToast: true,
-            errorMessage: "Failed to update note",
+            queuedMessage: "Note update saved locally, will sync when online",
+            revertMessage: "Failed to update note, reverted changes",
 
             onSuccess: () => {
               // Refresh unified search cache
@@ -531,9 +527,13 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             cacheKeys: [noteId],
-            showSuccessToast: false, // Don't show toast for deletes (too noisy)
+            showLoadingToast: true,
+            showSuccessToast: true,
             showErrorToast: true,
-            errorMessage: "Failed to delete note",
+            loadingMessage: "Deleting note...",
+            successMessage: "Note deleted",
+            queuedMessage: "Note deleted locally, will sync when online",
+            revertMessage: "Failed to delete note, reverted changes",
 
             onSuccess: () => {
               // Refresh unified search cache
@@ -608,10 +608,13 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
             },
 
             cacheKeys: noteIds,
+            showLoadingToast: true,
             showSuccessToast: true,
-            successMessage: `Deleted ${noteIds.length} note(s)`,
             showErrorToast: true,
-            errorMessage: "Failed to delete notes",
+            loadingMessage: `Deleting ${noteIds.length} note(s)...`,
+            successMessage: `Deleted ${noteIds.length} note(s)`,
+            queuedMessage: `Deleted ${noteIds.length} note(s) locally, will sync when online`,
+            revertMessage: `Failed to delete notes, reverted changes`,
 
             onSuccess: () => {
               // Refresh unified search cache
@@ -629,31 +632,115 @@ export const useOfflineNotesStore = create<OfflineNotesState>()(
 
       mergeNotes: async (noteIds: string[], title: string) => {
         try {
-          const response = await fetch("/api/notes", {
-            method: "PUT",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              operation: "merge",
-              noteIds,
-              title:
-                title || `Merged Note (${new Date().toLocaleDateString()})`,
-            }),
-          });
-
-          if (!response.ok) {
-            throw new Error("Failed to merge notes");
+          const userId = getCurrentUserId();
+          if (!userId) {
+            throw new Error("User ID is required");
           }
 
-          return await response.json();
+          // Store previous state for revert
+          const previousState = get().notes;
+          const notesToMerge = previousState.filter((n) =>
+            noteIds.includes(n.id),
+          );
+          let mergedNote: OfflineNote | null = null;
+
+          const mergedTitle =
+            title || `Merged Note (${new Date().toLocaleDateString()})`;
+
+          const result = await executeMutation({
+            entityType: "note",
+            entityId: `merge-${noteIds.join(",")}`,
+            action: "create",
+
+            optimisticUpdate: async () => {
+              // Merge content from all notes
+              const mergedContent = notesToMerge
+                .map((n) => n.content)
+                .join("\n\n---\n\n");
+
+              // Create merged note in offline DB
+              mergedNote = await offlineDB.createNote(
+                mergedTitle,
+                mergedContent,
+                userId,
+                [],
+              );
+
+              if (mergedNote) {
+                // Delete old notes from offline DB
+                await Promise.all(
+                  noteIds.map((id) => offlineDB.deleteNote(id)),
+                );
+
+                // Update store: remove old notes and add merged note
+                set((state) => ({
+                  notes: [
+                    mergedNote!,
+                    ...state.notes.filter((n) => !noteIds.includes(n.id)),
+                  ],
+                }));
+              }
+            },
+
+            serverSync: async () => {
+              const response = await fetch("/api/notes", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  operation: "merge",
+                  noteIds,
+                  title: mergedTitle,
+                }),
+              });
+
+              if (!response.ok) {
+                throw new Error("Failed to merge notes on server");
+              }
+
+              return await response.json();
+            },
+
+            revertUpdate: async () => {
+              // Revert store state
+              set({ notes: previousState });
+
+              // Remove merged note from DB
+              if (mergedNote) {
+                await offlineDB.deleteNote(mergedNote.id);
+              }
+
+              // Restore original notes
+              await Promise.all(
+                notesToMerge.map((note) =>
+                  offlineDB.createNote(
+                    note.title,
+                    note.content,
+                    note.userId,
+                    note.tags || [],
+                  ),
+                ),
+              );
+            },
+
+            cacheKeys: [...noteIds, mergedNote?.id || "merged"],
+            showLoadingToast: true,
+            showSuccessToast: true,
+            showErrorToast: true,
+            loadingMessage: `Merging ${noteIds.length} note(s)...`,
+            successMessage: "Notes merged successfully",
+            queuedMessage: "Notes merged locally, will sync when online",
+            revertMessage: "Failed to merge notes, reverted changes",
+
+            onSuccess: () => {
+              refreshUnifiedSearch();
+            },
+          });
+
+          return mergedNote;
         } catch (error) {
           console.error("Error merging notes:", error);
           set({ error: "Failed to merge notes" });
           return null;
-        } finally {
-          // Refresh unified search cache after merge
-          refreshUnifiedSearch();
         }
       },
 

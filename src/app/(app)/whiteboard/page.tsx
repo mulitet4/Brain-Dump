@@ -12,6 +12,7 @@ import {
   useWhiteboardStore,
   itemsToNotes,
 } from "@/lib/stores/whiteboard-store";
+import { offlineDB } from "@/lib/controllers/offline-db";
 
 /**
  * Whiteboard page content - handles loading and editing whiteboards
@@ -55,15 +56,36 @@ function WhiteboardPageContent() {
         // Initialize from offline first (instant)
         await initializeFromOffline();
 
-        // Then fetch from server in background
-        await fetchWhiteboards();
+        // Check if we found the whiteboard in store
+        let whiteboard = getWhiteboardById(id);
 
-        const whiteboard = getWhiteboardById(id);
         if (whiteboard) {
+          // Found in store, use it
           setInitialTitle(whiteboard.title);
           setInitialNotes(itemsToNotes(whiteboard.items));
         } else {
-          toast.error("Whiteboard not found");
+          // Not found in store, check offline DB directly
+          try {
+            const offlineWhiteboard = await offlineDB.getWhiteboard(id);
+            if (offlineWhiteboard) {
+              setInitialTitle(offlineWhiteboard.title);
+              setInitialNotes(itemsToNotes(offlineWhiteboard.items));
+            } else {
+              // Still not found, try fetching from server
+              await fetchWhiteboards();
+              whiteboard = getWhiteboardById(id);
+
+              if (whiteboard) {
+                setInitialTitle(whiteboard.title);
+                setInitialNotes(itemsToNotes(whiteboard.items));
+              } else {
+                toast.error("Whiteboard not found");
+              }
+            }
+          } catch (error) {
+            console.error("Error loading whiteboard:", error);
+            toast.error("Error loading whiteboard");
+          }
         }
       }
 
@@ -95,8 +117,8 @@ function WhiteboardPageContent() {
         zIndex: number;
       }>;
     }) => {
-      // The whiteboard component handles all the saving logic now
-      // Just navigate back to home
+      // The whiteboard component handles all the saving logic internally
+      // We just need to navigate back after save
       router.push("/");
     },
     [router],

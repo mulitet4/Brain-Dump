@@ -2,28 +2,33 @@
  * Unified Mutation Handler - A+D Hybrid Sync Architecture
  *
  * Implements the standardized pattern for all write operations:
- * 1. Optimistic UI update (change applied immediately)
- * 2. Check authentication AND online status
- * 3. If authenticated + online: attempt immediate server sync
- * 4. On success: invalidate cache and confirm
- * 5. On failure: queue for retry WITHOUT reverting (data preserved locally)
- * 6. If guest mode or offline: queue for later sync
- * 7. User feedback via toasts
+ * 1. Optimistic UI update (change applied IMMEDIATELY - no delay)
+ * 2. Show loading toast (after UI update, before server sync)
+ * 3. Check authentication AND online status
+ * 4. If authenticated + online: attempt immediate server sync
+ * 5. On success: invalidate cache and show success toast
+ * 6. On failure: queue for retry WITHOUT reverting (data preserved locally)
+ * 7. If guest mode or offline: queue for later sync
  *
  * CRITICAL DESIGN DECISIONS:
  *
- * 1. Authentication Check: Checks BOTH isAuthenticated() AND isOnline() before
+ * 1. Optimistic Update First: The UI update happens BEFORE any toasts or server
+ *    operations. This ensures instant UI feedback. The loading toast appears after
+ *    the UI change but before server sync, giving users immediate visual confirmation
+ *    while server operations are in progress.
+ *
+ * 2. Authentication Check: Checks BOTH isAuthenticated() AND isOnline() before
  *    attempting server sync. This prevents 401 errors for guest users and ensures
  *    all guest data is properly queued for sync when they sign in.
  *
- * 2. No Revert on Server Failure: When server sync fails, the optimistic update
+ * 3. No Revert on Server Failure: When server sync fails, the optimistic update
  *    is preserved (NOT reverted) and queued for retry. This prevents data loss
  *    from temporary network issues or server errors. User sees their change
  *    immediately and it will sync when connection is restored.
  *
- * Last Updated: February 11, 2026
- * - Added authentication check to prevent guest users from triggering server API calls
- * - Changed failure handling to queue for retry instead of reverting changes
+ * Last Updated: March 1, 2026
+ * - Fixed toast timing: optimistic update now happens BEFORE loading toast
+ * - This ensures users see UI changes instantly, then get sync feedback
  */
 
 import { toast } from "sonner";
@@ -61,8 +66,12 @@ export interface MutationOptions<T> {
   // User feedback
   showSuccessToast?: boolean;
   showErrorToast?: boolean;
+  showLoadingToast?: boolean; // NEW: Show loading toast during operation
   successMessage?: string;
   errorMessage?: string;
+  loadingMessage?: string; // NEW: Message for loading toast
+  queuedMessage?: string; // NEW: Message when queued for retry
+  revertMessage?: string; // NEW: Message when completely failed and reverted
 }
 
 export interface MutationResult {
@@ -93,11 +102,15 @@ export async function executeMutation<T>(
     onError,
     showSuccessToast = true,
     showErrorToast = true,
+    showLoadingToast = false,
     successMessage,
     errorMessage,
+    loadingMessage,
+    queuedMessage,
+    revertMessage,
   } = options;
 
-  // STEP 1: OPTIMISTIC UPDATE
+  // STEP 1: OPTIMISTIC UPDATE (happens FIRST, immediately)
   try {
     optimisticUpdate();
   } catch (error) {
@@ -109,35 +122,72 @@ export async function executeMutation<T>(
   const isAuth = isAuthenticated();
   const isNetworkOnline = isOnline();
 
+  // STEP 3: SHOW LOADING TOAST (after optimistic update, before server sync)
+  let toastId: string | number | undefined;
+  if (showLoadingToast && loadingMessage) {
+    toastId = toast.loading(loadingMessage);
+  }
+
   // ONLY attempt server sync if user is authenticated AND online
   if (isAuth && isNetworkOnline) {
     // AUTHENTICATED + ONLINE FLOW
     try {
-      // STEP 3: IMMEDIATE SERVER SYNC
+      // STEP 4: IMMEDIATE SERVER SYNC
       const result = await serverSync();
 
-      // STEP 4: CLEAR CACHE for affected entities
+      // STEP 5: CLEAR CACHE for affected entities
       await invalidateCache(entityType, cacheKeys);
 
-      // STEP 5: SUCCESS FEEDBACK
+      // STEP 6: SUCCESS FEEDBACK
       if (showSuccessToast && successMessage) {
-        toast.success(successMessage);
+        if (toastId) {
+          toast.success(successMessage, { id: toastId });
+        } else {
+          toast.success(successMessage);
+        }
+      } else if (toastId) {
+        // Dismiss loading toast if no success message
+        toast.dismiss(toastId);
       }
 
-      // STEP 6: SUCCESS CALLBACK
+      // STEP 7: SUCCESS CALLBACK
       onSuccess?.(result);
 
       return { success: true, result };
     } catch (error) {
       console.error(`Mutation failed (${action} ${entityType}):`, error);
 
-      // STEP 7: ADD TO SYNC QUEUE for retry (DON'T revert - keep optimistic update)
+      // STEP 8: ADD TO SYNC QUEUE for retry (DON'T revert - keep optimistic update)
       // User sees their change immediately, and it will sync when connection is restored
       try {
         await offlineDB.addToSyncQueue(action, entityType, entityId, data);
         console.log(
           `[Mutation] Queued ${action} ${entityType} for retry (server error)`,
         );
+
+        // STEP 9: QUEUED FEEDBACK - inform user it will retry
+        if (showErrorToast) {
+          const message =
+            queuedMessage ||
+            errorMessage ||
+            `Saved locally. Will sync when connection is restored.`;
+          if (toastId) {
+            toast.info(message, { id: toastId });
+          } else {
+            toast.info(message);
+          }
+        } else if (toastId) {
+          toast.dismiss(toastId);
+        }
+
+        // STEP 10: ERROR CALLBACK
+        onError?.(error as Error);
+
+        // Still return success: true because data is saved locally and queued
+        return {
+          success: true,
+          result: { queued: true, error: error as Error },
+        };
       } catch (queueError) {
         console.error("Failed to add to sync queue:", queueError);
 
@@ -147,39 +197,54 @@ export async function executeMutation<T>(
           console.log(
             `[Mutation] Reverted ${action} ${entityType} (queue failed)`,
           );
+
+          // STEP 11: CRITICAL FAILURE FEEDBACK
+          if (showErrorToast) {
+            const message =
+              revertMessage || errorMessage || "Operation failed, reverted.";
+            if (toastId) {
+              toast.error(message, { id: toastId });
+            } else {
+              toast.error(message);
+            }
+          } else if (toastId) {
+            toast.dismiss(toastId);
+          }
         } catch (revertError) {
           console.error("Revert failed:", revertError);
+          if (toastId) {
+            toast.error("Critical failure - please refresh the page", {
+              id: toastId,
+            });
+          }
         }
+
+        onError?.(queueError as Error);
+        return { success: false, error: queueError as Error };
       }
-
-      // STEP 8: ERROR FEEDBACK - inform user it will retry
-      if (showErrorToast) {
-        toast.error(
-          errorMessage ||
-            `Saved locally. Will sync when connection is restored.`,
-        );
-      }
-
-      // STEP 9: ERROR CALLBACK
-      onError?.(error as Error);
-
-      // Still return success: true because data is saved locally and queued
-      return { success: true, result: { queued: true, error: error as Error } };
     }
   } else {
     // OFFLINE OR GUEST MODE FLOW
     try {
-      // STEP 11: SAVE TO SYNC QUEUE (will be processed when authenticated + online)
+      // STEP 12: SAVE TO SYNC QUEUE (will be processed when authenticated + online)
       await offlineDB.addToSyncQueue(action, entityType, entityId, data);
 
-      // STEP 12: OFFLINE/GUEST MODE FEEDBACK
+      // STEP 13: OFFLINE/GUEST MODE FEEDBACK
       if (!isAuth) {
-        // Guest mode - silent save
+        // Guest mode - silent save (no toast to avoid spam)
         console.log(`[Guest Mode] ${action} ${entityType} saved locally`);
-        // Don't show toast for guest mode to avoid spam
+        if (toastId) {
+          toast.dismiss(toastId);
+        }
       } else if (!isNetworkOnline) {
         // Offline mode
-        toast.info(`Saved offline. Will sync when online.`);
+        const message =
+          queuedMessage || "Saved offline. Will sync when online.";
+        if (toastId) {
+          toast.info(message, { id: toastId });
+        } else {
+          toast.info(message);
+        }
       }
 
       return { success: true, result: null };
@@ -194,7 +259,15 @@ export async function executeMutation<T>(
       }
 
       if (showErrorToast) {
-        toast.error(errorMessage || "Failed to save offline.");
+        const message =
+          revertMessage || errorMessage || "Failed to save offline.";
+        if (toastId) {
+          toast.error(message, { id: toastId });
+        } else {
+          toast.error(message);
+        }
+      } else if (toastId) {
+        toast.dismiss(toastId);
       }
 
       onError?.(error as Error);
