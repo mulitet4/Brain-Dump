@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
-import NoteContentRenderer from "@/components/app/notes/note-content-renderer";
+import parse from "html-react-parser";
 import CalendarEventButton from "@/components/app/calendar-event-button";
 import {
   ContextMenu,
@@ -258,10 +258,9 @@ export function UnifiedSearchGrid({
                   className={`flex-grow text-xs sm:text-sm text-foreground/90 break-words w-full max-w-full`}
                 >
                   {isNote ? (
-                    <NoteContentRenderer
-                      content={getContentExcerpt(item.content, 150)}
-                      className="prose-xs prose-p:my-1 max-w-full"
-                    />
+                    <div className="prose prose-sm prose-xs prose-p:my-1 max-w-full">
+                      {parse(getContentExcerpt(item.content, 150)) || ""}
+                    </div>
                   ) : isTodo && (item as TodoSearchItem).tasks ? (
                     // Render grouped tasks as a list
                     <ul className="space-y-1">

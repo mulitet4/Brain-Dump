@@ -172,7 +172,7 @@ function NoteEditor({
     editorProps: {
       attributes: {
         class:
-          'prose prose-sm dark:prose-invert focus:outline-none w-full h-full overflow-y-auto mt-2 pb-2 px-4 text-foreground [&>p]:leading-6 [&_ul[data-type="taskList"]]:!my-2 [&_li[data-type="taskItem"]]:!my-0.5 [&_li[data-type="taskItem"]>p]:!my-0 [&_br]:!leading-6',
+          'prose prose-sm dark:prose-invert focus:outline-none w-full h-full overflow-y-auto mt-2 pb-2 px-4 text-foreground [&>p]:leading-6 [&_ul:not([data-type="taskList"])]:list-disc [&_ul:not([data-type="taskList"])]:pl-6 [&_ul:not([data-type="taskList"])]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:my-2 [&_ul[data-type="taskList"]]:!my-2 [&_li[data-type="taskItem"]]:!my-0.5 [&_li[data-type="taskItem"]>p]:!my-0 [&_br]:!leading-6 dark:[&_ul[data-type="taskList"]_input[type="checkbox"]]:border-muted-foreground/70',
       },
     },
     onUpdate: ({ editor }) => {
@@ -375,6 +375,9 @@ export function Whiteboard({
   const [isMobile, setIsMobile] = useState(false);
   const [title, setTitle] = useState(initialTitle);
   const [originalTitle, setOriginalTitle] = useState(initialTitle); // Track original title for escape
+  const [activeWhiteboardId, setActiveWhiteboardId] = useState<string | null>(
+    whiteboardId,
+  );
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [hasDraftState, setHasDraftState] = useState(false); // Reactive draft state
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -408,6 +411,10 @@ export function Whiteboard({
     initialTitleRef.current = initialTitle;
     initialNotesRef.current = initialNotes;
   }, [initialTitle, initialNotes]);
+
+  useEffect(() => {
+    setActiveWhiteboardId(whiteboardId);
+  }, [whiteboardId]);
 
   // Helper to check if content is meaningful enough to save as draft
   const hasMeaningfulContent = useCallback(() => {
@@ -476,7 +483,7 @@ export function Whiteboard({
 
     if (!hasContent) {
       // No meaningful content, clear any existing draft
-      clearDraft(whiteboardId);
+      clearDraft(activeWhiteboardId);
       setHasDraftState(false);
       return;
     }
@@ -488,7 +495,7 @@ export function Whiteboard({
       lastModified: Date.now(),
     };
 
-    saveDraft(whiteboardId, draft);
+    saveDraft(activeWhiteboardId, draft);
 
     // Update draft state only if there are actual changes from original
     setHasDraftState(hasActualChanges());
@@ -496,15 +503,15 @@ export function Whiteboard({
     notes,
     title,
     canvasOffset,
-    whiteboardId,
+    activeWhiteboardId,
     hasMeaningfulContent,
     hasActualChanges,
   ]);
 
   // Update draft status reactively
   useEffect(() => {
-    setHasDraftState(hasDraft(whiteboardId));
-  }, [whiteboardId]);
+    setHasDraftState(hasDraft(activeWhiteboardId));
+  }, [activeWhiteboardId]);
 
   // Load draft on mount - only runs once when whiteboard opens
   useEffect(() => {
@@ -515,7 +522,7 @@ export function Whiteboard({
     hasInitializedRef.current = true;
 
     // Try to load draft first
-    const draft = loadDraft(whiteboardId);
+    const draft = loadDraft(activeWhiteboardId);
 
     if (draft) {
       const loadedTitle = draft.title || initialTitleRef.current;
@@ -539,7 +546,7 @@ export function Whiteboard({
         );
       }
     }
-  }, [isOpen, whiteboardId]);
+  }, [isOpen, activeWhiteboardId]);
 
   // Handle title editing
   const handleTitleEditStart = useCallback(() => {
@@ -739,43 +746,6 @@ export function Whiteboard({
     };
   }, [isSelecting, selectionRect, canvasOffset, createNote]);
 
-  // Handle canvas click to create note (for quick clicks)
-  const handleCanvasClick = useCallback(
-    (e: React.MouseEvent) => {
-      // Don't create note on click if we just finished a selection drag
-      if (selectionRect) return;
-
-      // Don't create note if we're panning or on mobile (use + button instead)
-      if (isPanning || isMobile) return;
-
-      // Check if we're clicking on a note or interactive element
-      const target = e.target as HTMLElement;
-      const clickedOnNote = target.closest("[data-note-editor]");
-      if (clickedOnNote) return;
-
-      // Check for interactive elements
-      const interactiveElements = [
-        "BUTTON",
-        "INPUT",
-        "TEXTAREA",
-        "SELECT",
-        "A",
-      ];
-      if (interactiveElements.includes(target.tagName)) return;
-
-      // Create note at click position for quick single clicks
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (!rect) return;
-
-      const x = e.clientX - rect.left - canvasOffset.x;
-      const y = e.clientY - rect.top - canvasOffset.y;
-
-      // Create note with default size at click position
-      createNote(x, y);
-    },
-    [selectionRect, isPanning, isMobile, canvasOffset, createNote],
-  );
-
   // Save whiteboard - creates new or updates existing, then commits to Dexie
   const handleSaveWhiteboard = useCallback(async () => {
     if (notes.length === 0) {
@@ -784,52 +754,64 @@ export function Whiteboard({
     }
 
     try {
-      if (whiteboardId) {
-        // Update existing whiteboard
-        await updateWhiteboard(whiteboardId, {
+      const targetWhiteboardId =
+        activeWhiteboardId ||
+        (crypto.randomUUID ? crypto.randomUUID() : `wb-${Date.now()}`);
+
+      if (activeWhiteboardId) {
+        // Update existing whiteboard (non-blocking)
+        void updateWhiteboard(targetWhiteboardId, {
           title,
           notes,
           canvasOffsetX: canvasOffset.x,
           canvasOffsetY: canvasOffset.y,
+        }).catch((error) => {
+          console.error("Failed to save whiteboard:", error);
+          toast.error("Failed to save whiteboard");
         });
-
-        toast.success(`Saved: ${title}`);
       } else {
-        // Create new whiteboard
-        const newWhiteboard = await createWhiteboard(title, notes, {
+        // Create new whiteboard (non-blocking)
+        setActiveWhiteboardId(targetWhiteboardId);
+        router.replace(
+          `/whiteboard?id=${encodeURIComponent(targetWhiteboardId)}`,
+        );
+
+        void createWhiteboard(title, notes, {
+          id: targetWhiteboardId,
           canvasOffsetX: canvasOffset.x,
           canvasOffsetY: canvasOffset.y,
+        }).catch((error) => {
+          console.error("Failed to create whiteboard:", error);
+          toast.error("Failed to save whiteboard");
         });
-
-        if (newWhiteboard) {
-          toast.success(`Created: ${title}`);
-        }
       }
 
-      // Clear draft and update state AFTER successful save
-      clearDraft(whiteboardId);
+      // Mark current state as saved immediately (local-first)
+      initialTitleRef.current = title;
+      initialNotesRef.current = notes;
+      setOriginalTitle(title);
+
+      clearDraft(activeWhiteboardId);
+      clearDraft(targetWhiteboardId);
       setHasDraftState(false);
 
       // Call onSave callback if provided
       if (onSave) {
         onSave({ title, notes });
       }
-
-      // Close or navigate
-      onClose?.();
     } catch (error) {
       console.error("Failed to save whiteboard:", error);
       toast.error("Failed to save whiteboard");
     }
   }, [
-    whiteboardId,
+    activeWhiteboardId,
     title,
     notes,
     canvasOffset,
     updateWhiteboard,
     createWhiteboard,
+    router,
     onSave,
-    onClose,
   ]);
 
   // Close without saving - handle draft gracefully
@@ -839,7 +821,7 @@ export function Whiteboard({
 
     if (changesExist) {
       // Use a more user-friendly confirmation
-      const message = whiteboardId
+      const message = activeWhiteboardId
         ? "You have unsaved changes. Are you sure you want to leave without saving?"
         : "You have a draft whiteboard. Are you sure you want to discard it?";
 
@@ -850,13 +832,13 @@ export function Whiteboard({
       }
 
       // User confirmed - clear the draft
-      clearDraft(whiteboardId);
+      clearDraft(activeWhiteboardId);
       setHasDraftState(false);
     }
 
     // Close the whiteboard
     onClose?.();
-  }, [whiteboardId, hasActualChanges, onClose]);
+  }, [activeWhiteboardId, hasActualChanges, onClose]);
 
   // Handle canvas pan
   const handlePanStart = useCallback(
@@ -925,7 +907,6 @@ export function Whiteboard({
           isPanning && "cursor-grabbing",
           isSelecting && "cursor-crosshair",
         )}
-        onClick={handleCanvasClick}
         onMouseDown={(e) => {
           // Handle panning first (Shift + drag)
           handlePanStart(e);
@@ -979,7 +960,7 @@ export function Whiteboard({
               <p className="whitespace-pre-line text-lg font-medium">
                 {isMobile
                   ? "Tap the + button to create a note"
-                  : "Click to create a note\nDrag to create with custom size\nShift + drag to pan around"}
+                  : "Use + to create a note\nDrag to create with custom size\nShift + drag to pan around"}
               </p>
             </div>
           </div>
@@ -1029,7 +1010,7 @@ export function Whiteboard({
             )}
 
             {/* Draft indicator */}
-            {!whiteboardId && notes.length > 0 && (
+            {!activeWhiteboardId && notes.length > 0 && (
               <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/50 text-muted-foreground text-xs">
                 <AlertCircle className="size-3" />
                 <span className="hidden sm:inline">Draft</span>
@@ -1037,7 +1018,7 @@ export function Whiteboard({
             )}
 
             {/* Unsaved changes indicator (for existing whiteboards) */}
-            {whiteboardId && hasDraftState && (
+            {activeWhiteboardId && hasDraftState && (
               <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-yellow-500/10 text-yellow-600 dark:text-yellow-500 text-xs">
                 <AlertCircle className="size-3" />
                 <span className="hidden sm:inline">Unsaved</span>
@@ -1054,7 +1035,7 @@ export function Whiteboard({
           >
             <Check className="size-4" />
             <span className="hidden sm:inline">
-              {whiteboardId ? "Save" : "Create"}
+              {activeWhiteboardId ? "Save" : "Create"}
             </span>
           </ElegantButton>
         )}

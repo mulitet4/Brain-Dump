@@ -117,11 +117,10 @@ function WhiteboardPageContent() {
         zIndex: number;
       }>;
     }) => {
-      // The whiteboard component handles all the saving logic internally
-      // We just need to navigate back after save
-      router.push("/");
+      // Saving is handled inside the whiteboard component.
+      // Stay on the current page after save.
     },
-    [router],
+    [],
   );
 
   const handleLoginPromptClose = () => {
@@ -135,7 +134,7 @@ function WhiteboardPageContent() {
   };
 
   if (isLoading) {
-    return <SplashScreen isLoading={true} />;
+    return <SplashScreen />;
   }
 
   return (
@@ -170,7 +169,7 @@ function WhiteboardPageContent() {
  */
 export default function WhiteboardPage() {
   return (
-    <Suspense fallback={<SplashScreen isLoading={true} />}>
+    <Suspense fallback={<SplashScreen />}>
       <WhiteboardPageContent />
     </Suspense>
   );

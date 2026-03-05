@@ -3,11 +3,10 @@
 import { useEffect, useState, useCallback, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { motion, AnimatePresence } from "framer-motion";
-import { NoteEditorSection } from "@/components/app/notes/note-editor-section";
+import { motion } from "framer-motion";
+import { toast } from "sonner";
+import { NoteEditor } from "@/components/app/note-editor";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
-import { Loader2 } from "lucide-react";
-import { SplashScreen } from "@/components/app/splash-screen";
 
 interface NoteWithTags {
   id: string;
@@ -23,7 +22,6 @@ function EditorPageContent() {
 
   const [editingNote, setEditingNote] = useState<NoteWithTags | null>(null);
   const [currentTags, setCurrentTags] = useState<string[]>([]);
-  const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(!!noteId);
 
   const { getNoteById, updateNote, addNote, addOfflineNote } =
@@ -50,29 +48,57 @@ function EditorPageContent() {
     async (content: string, tags: string[]) => {
       if (!content.trim()) return;
 
-      setIsSaving(true);
-      try {
-        const title =
-          content.split("\n")[0].trim() || new Date().toLocaleString();
+      const title =
+        content.split("\n")[0].trim() || new Date().toLocaleString();
 
-        if (editingNote) {
-          // Update existing note
-          await updateNote(editingNote.id, title, content, tags);
+      if (editingNote) {
+        // Update existing note (non-blocking, store handles syncing)
+        void updateNote(editingNote.id, title, content, tags).catch((error) => {
+          console.error("Failed to update note:", error);
+          toast.error("Failed to save note");
+        });
+
+        // Show success toast immediately (optimistic)
+        toast.success("Note saved");
+
+        // Update local state optimistically
+        setEditingNote({
+          id: editingNote.id,
+          content: content,
+          tags: tags,
+        });
+        setCurrentTags(tags);
+      } else {
+        // Create new note (non-blocking, store handles syncing)
+        const tempNoteId = crypto.randomUUID
+          ? crypto.randomUUID()
+          : `temp-${Date.now()}`;
+
+        // Update URL immediately with temp ID
+        router.replace(`/editor?id=${tempNoteId}`);
+
+        // Update local state optimistically
+        setEditingNote({
+          id: tempNoteId,
+          content: content,
+          tags: tags,
+        });
+        setCurrentTags(tags);
+
+        // Create note in background
+        if (session?.user?.id) {
+          void addNote(title, content, tags).catch((error) => {
+            console.error("Failed to create note:", error);
+            toast.error("Failed to create note");
+          });
         } else {
-          // Create new note
-          if (session?.user?.id) {
-            await addNote(title, content, tags);
-          } else {
-            addOfflineNote(title, content, tags);
-          }
+          void addOfflineNote(title, content, tags).catch((error) => {
+            console.error("Failed to create note:", error);
+            toast.error("Failed to create note");
+          });
         }
 
-        // Navigate back to home
-        router.push("/");
-      } catch (error) {
-        console.error("Error saving note:", error);
-      } finally {
-        setIsSaving(false);
+        // Note: addNote already shows toasts via executeMutation
       }
     },
     [
@@ -94,7 +120,7 @@ function EditorPageContent() {
   }, [router]);
 
   if (isLoading) {
-    return <SplashScreen isLoading={true} />;
+    return <div className="min-h-screen bg-background" />;
   }
 
   return (
@@ -105,17 +131,17 @@ function EditorPageContent() {
       transition={{ duration: 0.2, ease: "easeOut" }}
       className="min-h-screen bg-background flex items-start justify-center px-2 sm:px-6 pt-4 pb-2 sm:pb-6"
     >
-      <NoteEditorSection
+      <NoteEditor
         editingNote={editingNote}
         currentTags={currentTags}
         onTagsChange={setCurrentTags}
         onSave={handleSaveNote}
         onCancel={handleCancel}
-        isSaving={isSaving}
         isSearchMode={false}
         isLoggedIn={!!session}
         onLoginRequired={handleLoginRequired}
         autoExpand={true}
+        keepContentOnSave={true}
         userName={
           status === "authenticated" && session?.user?.name
             ? session.user.name.split(" ")[0]
@@ -128,7 +154,7 @@ function EditorPageContent() {
 
 export default function EditorPage() {
   return (
-    <Suspense fallback={<SplashScreen isLoading={true} />}>
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
       <EditorPageContent />
     </Suspense>
   );

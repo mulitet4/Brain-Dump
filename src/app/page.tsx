@@ -27,10 +27,8 @@ import { LayoutGrid, Mic, ListTodo, BookOpen } from "lucide-react";
 
 // Component imports
 import { MainHeader } from "@/components/app/main-header";
-import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
 import { RadialModuleMenu } from "@/components/app/radial-module-menu";
-import { NotesGrid } from "@/components/app/notes/notes-grid";
-import { UnifiedSearchGrid } from "@/components/app/notes/unified-search-grid";
+import { UnifiedSearchGrid } from "@/components/app/unified-search-grid";
 import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
 import { MergeNotesDialog } from "@/components/app/dialogs/merge-notes-dialog";
 import { DeleteNoteDialog } from "@/components/app/dialogs/delete-note-dialog";
@@ -91,6 +89,7 @@ function HomePageContent() {
     addNote,
     addOfflineNote,
     updateNote,
+    deleteNote,
     batchDeleteNotes,
     mergeNotes,
     isLoading: notesLoading,
@@ -438,35 +437,53 @@ function HomePageContent() {
   // Delete handlers
   const handleBatchDelete = useCallback(async () => {
     if (selectedNotes.length === 0) return;
+
     const notesToDelete = [...selectedNotes];
+
+    // Optimistic UI update in unified search results (same pattern as other modules)
+    notesToDelete.forEach((id) => removeItemOptimistically(id, "note"));
     setFilteredNotes((current) =>
       current.filter((note) => !notesToDelete.includes(note.id)),
     );
     setSelectedNotes([]);
+    setNoteToDelete(null);
     setShowDeleteDialog(false);
-    toast.success(`Deleted ${notesToDelete.length} notes`);
+
     const success = await batchDeleteNotes(notesToDelete);
+
     if (!success) {
-      toast.error("Failed to delete notes");
-      fetchNotes();
+      // Restore unified search cache if mutation failed
+      await loadCache();
+      searchLocal(searchQuery);
     }
-  }, [selectedNotes, batchDeleteNotes, fetchNotes]);
+  }, [
+    selectedNotes,
+    batchDeleteNotes,
+    removeItemOptimistically,
+    loadCache,
+    searchLocal,
+    searchQuery,
+  ]);
 
   const handleDeleteNote = useCallback(
     async (noteId: string) => {
+      // Optimistic UI update in unified search results (same pattern as other modules)
+      removeItemOptimistically(noteId, "note");
       setFilteredNotes((current) =>
         current.filter((note) => note.id !== noteId),
       );
       setNoteToDelete(null);
       setShowDeleteDialog(false);
-      toast.success("Note deleted");
-      const success = await batchDeleteNotes([noteId]);
+
+      const success = await deleteNote(noteId);
+
       if (!success) {
-        toast.error("Failed to delete note");
-        fetchNotes();
+        // Restore unified search cache if mutation failed
+        await loadCache();
+        searchLocal(searchQuery);
       }
     },
-    [batchDeleteNotes, fetchNotes],
+    [deleteNote, removeItemOptimistically, loadCache, searchLocal, searchQuery],
   );
 
   const handleDeleteWhiteboard = useCallback(

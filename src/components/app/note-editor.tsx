@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -12,31 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { usePreferencesStore } from "@/lib/stores/preferences-store";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
-import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
-import { useVoiceRecording } from "@/hooks/use-voice-recording";
-import {
-  X,
-  Loader2,
-  LayoutGrid,
-  Mic,
-  MicOff,
-  Play,
-  Pause,
-  Check,
-  ArrowLeft,
-  List,
-  CheckSquare,
-} from "lucide-react";
-import styles from "@/components/app/buttons/spacious-ai-button.module.css";
+import { X, Loader2, ArrowLeft, List, CheckSquare } from "lucide-react";
 
 interface EditingNote {
   id: string;
@@ -44,48 +20,51 @@ interface EditingNote {
   tags: string[];
 }
 
-interface NoteEditorSectionProps {
+interface NoteEditorProps {
   editingNote: EditingNote | null;
   currentTags: string[];
   onTagsChange: (tags: string[]) => void;
   onSave: (content: string, tags: string[]) => Promise<void>;
   onCancel: () => void;
-  isSaving: boolean;
   isSearchMode: boolean;
   isLoggedIn?: boolean;
   onLoginRequired?: () => void;
   userName?: string;
   autoExpand?: boolean; // Auto-expand editor on mount
+  keepContentOnSave?: boolean; // Keep current note content after save
 }
 
 /**
- * Full note editor section with collapsed state buttons, editor, tags, and toolbar
+ * Pure note editor component with rich text editing, tags, and formatting toolbar
  */
-export function NoteEditorSection({
+export function NoteEditor({
   editingNote,
   currentTags,
   onTagsChange,
   onSave,
   onCancel,
-  isSaving,
   isSearchMode,
   isLoggedIn = true,
   onLoginRequired,
   userName,
   autoExpand = false,
-}: NoteEditorSectionProps) {
-  const router = useRouter();
+  keepContentOnSave = false,
+}: NoteEditorProps) {
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastContentRef = useRef<string>("");
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const originalContentRef = useRef<string>(""); // Track original content for change detection
+  const originalTagsRef = useRef<string[]>([]); // Track original tags for change detection
   const editorFontClass = usePreferencesStore((state) =>
     state.getEditorFontClass(),
   );
 
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(autoExpand);
   const [hasContent, setHasContent] = useState(false);
-  const [showSpaciousButton, setShowSpaciousButton] = useState(true);
   const [tagInput, setTagInput] = useState("");
+  const [isNavigatingAway, setIsNavigatingAway] = useState(false);
+  const [isMounting, setIsMounting] = useState(true);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   // Configure editor
   const editor = useEditor({
@@ -130,6 +109,20 @@ export function NoteEditorSection({
         const hasText = !!editor.getText().trim();
         setHasContent(hasText);
 
+        // Clear mounting state when user starts typing
+        if (hasText) {
+          setIsMounting(false);
+        }
+
+        // Check if content has changed from original (for edit mode)
+        if (editingNote && originalContentRef.current) {
+          const currentContent = editor.getHTML();
+          const contentChanged = currentContent !== originalContentRef.current;
+          if (contentChanged) {
+            setHasUnsavedChanges(true);
+          }
+        }
+
         if (typingTimeoutRef.current) {
           clearTimeout(typingTimeoutRef.current);
         }
@@ -173,6 +166,11 @@ export function NoteEditorSection({
         editor.getHTML() !== newContent
       ) {
         lastContentRef.current = newContent;
+        // Store original content for change detection
+        originalContentRef.current = newContent;
+        originalTagsRef.current = [...editingNote.tags];
+        setHasUnsavedChanges(false); // Reset changes flag when loading note
+
         updateTimeoutRef.current = setTimeout(() => {
           if (editor && !editor.isDestroyed) {
             editor.commands.setContent(newContent);
@@ -186,6 +184,10 @@ export function NoteEditorSection({
       lastContentRef.current !== ""
     ) {
       lastContentRef.current = "";
+      originalContentRef.current = "";
+      originalTagsRef.current = [];
+      setHasUnsavedChanges(false);
+
       updateTimeoutRef.current = setTimeout(() => {
         if (editor && !editor.isDestroyed && editor.getHTML().trim() !== "") {
           editor.commands.clearContent();
@@ -200,11 +202,28 @@ export function NoteEditorSection({
     };
   }, [editor, editingNote]);
 
+  // Track tag changes
+  useEffect(() => {
+    if (editingNote && originalTagsRef.current.length > 0) {
+      const tagsChanged =
+        JSON.stringify(currentTags.sort()) !==
+        JSON.stringify(originalTagsRef.current.sort());
+      if (tagsChanged) {
+        setHasUnsavedChanges(true);
+      }
+    }
+  }, [currentTags, editingNote]);
+
   // Sync expanded state with editing note
   useEffect(() => {
     if (editingNote) {
       setIsExpanded(true);
-      setShowSpaciousButton(false);
+      setIsNavigatingAway(false); // Reset navigation flag when editing
+
+      // Small delay to prevent buttons showing before content loads (50ms content load + 50ms buffer)
+      setTimeout(() => {
+        setIsMounting(false);
+      }, 100);
     }
   }, [editingNote]);
 
@@ -212,7 +231,13 @@ export function NoteEditorSection({
   useEffect(() => {
     if (autoExpand && !editingNote) {
       setIsExpanded(true);
-      setShowSpaciousButton(false);
+      setIsNavigatingAway(false); // Reset navigation flag when opening fresh
+
+      // Delay showing buttons to prevent flash during entrance animation (200ms page animation + 50ms buffer)
+      setTimeout(() => {
+        setIsMounting(false);
+      }, 250);
+
       // Focus editor after a short delay
       setTimeout(() => {
         if (editor && !editor.isDestroyed) {
@@ -242,35 +267,34 @@ export function NoteEditorSection({
     };
   }, [editor]);
 
-  // Handle voice transcription
-  const handleTranscriptionComplete = useCallback(
-    (text: string) => {
-      if (editor && !editor.isDestroyed) {
-        setShowSpaciousButton(false);
-        setIsExpanded(true);
-        setTimeout(() => {
-          editor.commands.setContent(`<p>${text}</p>`);
-          editor.commands.focus("end");
-          setHasContent(true);
-        }, 100);
-      }
-    },
-    [editor],
-  );
-
-  // Voice recording hook
-  const voiceRecording = useVoiceRecording({
-    onTranscriptionComplete: handleTranscriptionComplete,
-    isLoggedIn,
-    onLoginRequired,
-  });
-
   const handleSaveNote = useCallback(async () => {
     if (!editor || !editor.getHTML) return;
     const content = editor.getHTML();
     if (!content.trim()) return;
 
-    await onSave(content, currentTags);
+    // Call onSave non-blocking (parent handles the actual save and toasts)
+    void onSave(content, currentTags);
+
+    // Update original refs to mark as saved
+    originalContentRef.current = content;
+    originalTagsRef.current = [...currentTags];
+    setHasUnsavedChanges(false);
+
+    if (keepContentOnSave) {
+      setHasContent(!!editor.getText().trim());
+      setIsExpanded(true);
+      setTagInput("");
+
+      if (!editor.isDestroyed) {
+        setTimeout(() => {
+          if (!editor.isDestroyed) {
+            editor.commands.focus("end");
+          }
+        }, 50);
+      }
+
+      return;
+    }
 
     // Clear editor and state
     if (editor && !editor.isDestroyed) {
@@ -279,28 +303,42 @@ export function NoteEditorSection({
       if (!editor.isDestroyed) {
         editor.commands.clearContent();
         setHasContent(false);
-        setIsExpanded(false);
         setTagInput("");
-        setShowSpaciousButton(true);
+
+        if (autoExpand) {
+          setIsExpanded(true);
+          setTimeout(() => {
+            if (!editor.isDestroyed) {
+              editor.commands.focus();
+            }
+          }, 100);
+        } else {
+          setIsExpanded(false);
+        }
       }
     }
-  }, [editor, currentTags, onSave]);
+  }, [editor, currentTags, onSave, autoExpand, keepContentOnSave]);
 
   const handleCancel = useCallback(() => {
-    if (editor && !editor.isDestroyed) {
-      setIsExpanded(false);
-      setHasContent(false);
-      editor.commands.blur();
+    // Hide buttons immediately to prevent flash during navigation
+    setIsNavigatingAway(true);
+    setIsExpanded(false);
+    setHasContent(false);
 
+    if (editor && !editor.isDestroyed) {
+      editor.commands.blur();
+      // Clear editor content asynchronously
       setTimeout(() => {
         if (!editor.isDestroyed) {
           editor.commands.clearContent();
         }
-        setTagInput("");
-        setShowSpaciousButton(true);
-        onCancel();
       }, 50);
     }
+
+    setTagInput("");
+
+    // Navigate away immediately
+    onCancel();
   }, [editor, onCancel]);
 
   const handleTagInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -340,14 +378,6 @@ export function NoteEditorSection({
 
   const removeTag = (tagToRemove: string) => {
     onTagsChange(currentTags.filter((tag) => tag !== tagToRemove));
-  };
-
-  const handleExpandEditor = () => {
-    if (!isExpanded) {
-      setShowSpaciousButton(false);
-      setIsExpanded(true);
-      setTimeout(() => editor?.commands.focus(), 100);
-    }
   };
 
   if (isSearchMode) return null;
@@ -471,44 +501,6 @@ export function NoteEditorSection({
                 </div>
               </div>
             )}
-            {/* Collapsed state buttons - Whiteboard and Voice Recording */}
-            {showSpaciousButton && (
-              <div
-                className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col sm:flex-row items-center justify-center gap-3 rounded-2xl w-full transition-all duration-300 ${
-                  isExpanded
-                    ? "opacity-0 pointer-events-none scale-90"
-                    : "opacity-100 pointer-events-auto scale-100"
-                }`}
-              >
-                {/* Main AI Button - Full width on mobile, auto on larger screens */}
-                <SpaciousAiButton
-                  onClick={handleExpandEditor}
-                  className="w-full sm:w-auto"
-                />
-
-                {/* Secondary buttons row - Below on mobile, inline on larger screens */}
-                <div className="flex flex-row items-center justify-center gap-3">
-                  {/* Whiteboard Button */}
-                  <SpaciousAiButton
-                    icon={<LayoutGrid className="h-5 w-5" />}
-                    onClick={() => router.push("/whiteboard")}
-                  />
-
-                  {/* Voice Record Button */}
-                  <SpaciousAiButton
-                    icon={
-                      voiceRecording.isRecording ? (
-                        <MicOff className="h-5 w-5 text-red-500" />
-                      ) : (
-                        <Mic className="h-5 w-5" />
-                      )
-                    }
-                    onClick={voiceRecording.toggleRecording}
-                    disabled={isExpanded || !isLoggedIn}
-                  />
-                </div>
-              </div>
-            )}
 
             {/* Editor - always rendered, just styled differently */}
             <div
@@ -554,98 +546,32 @@ export function NoteEditorSection({
         <div
           id="save-button-container"
           className={`flex justify-center items-center gap-2 mt-4 ${
-            (hasContent || editingNote) && editor && !isSearchMode
+            ((hasContent && !editingNote) ||
+              (editingNote && hasUnsavedChanges)) &&
+            editor &&
+            !isSearchMode &&
+            !isNavigatingAway &&
+            !isMounting
               ? "opacity-100 pointer-events-auto"
               : "opacity-0 pointer-events-none"
           }`}
         >
           <ElegantButton
             onClick={handleCancel}
-            disabled={isSaving || !editor || isSearchMode}
+            disabled={!editor || isSearchMode}
           >
             Cancel?
           </ElegantButton>
           <ElegantButton
             onClick={handleSaveNote}
-            disabled={isSaving || !editor || isSearchMode}
+            disabled={!editor || isSearchMode}
           >
-            {isSaving ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
-            ) : (
-              <span className="flex flex-row items-center gap-2">
-                <span>{editingNote ? "Save Changes?" : "Save?"}</span>
-              </span>
-            )}
+            <span className="flex flex-row items-center gap-2">
+              <span>{editingNote ? "Save Changes?" : "Save?"}</span>
+            </span>
           </ElegantButton>
         </div>
       </div>
-
-      {/* Voice Recording Preview Dialog */}
-      <Dialog open={voiceRecording.showPreview} onOpenChange={() => {}}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Voice Recording</DialogTitle>
-            <DialogDescription>
-              {voiceRecording.isTranscribing
-                ? "Transcribing your recording..."
-                : "Review your recording before transcribing"}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-4 py-4">
-            {voiceRecording.audioPreview && !voiceRecording.isTranscribing && (
-              <div className="flex items-center gap-3 p-4 bg-muted rounded-lg">
-                <button
-                  onClick={voiceRecording.togglePlayback}
-                  className="p-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-                  disabled={voiceRecording.isTranscribing}
-                >
-                  {voiceRecording.isPlaying ? (
-                    <Pause className="h-5 w-5" />
-                  ) : (
-                    <Play className="h-5 w-5" />
-                  )}
-                </button>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Audio Preview</p>
-                  <p className="text-xs text-muted-foreground">
-                    Duration:{" "}
-                    {voiceRecording.formatTime(voiceRecording.recordingTime)}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {voiceRecording.isTranscribing && (
-              <div className="flex items-center justify-center p-8">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="flex gap-2">
-            <button
-              onClick={voiceRecording.handleCancel}
-              disabled={voiceRecording.isTranscribing}
-              className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={voiceRecording.handleConfirm}
-              disabled={voiceRecording.isTranscribing}
-              className="px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
-            >
-              {voiceRecording.isTranscribing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Check className="h-4 w-4" />
-              )}
-              Transcribe
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

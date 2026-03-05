@@ -298,7 +298,7 @@ function DailyTasksPageContent() {
 
   const completedCount = tasksForSelectedDate.filter((t) => t.completed).length;
 
-  if (isInitialLoading) return <SplashScreen isLoading={true} />;
+  if (isInitialLoading) return <SplashScreen />;
 
   return (
     <motion.div
@@ -487,7 +487,7 @@ function DailyTasksPageContent() {
 
 export default function DailyTasksPage() {
   return (
-    <Suspense fallback={<SplashScreen isLoading={true} />}>
+    <Suspense fallback={<SplashScreen />}>
       <DailyTasksPageContent />
     </Suspense>
   );

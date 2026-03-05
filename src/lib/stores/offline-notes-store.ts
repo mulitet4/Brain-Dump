@@ -258,6 +258,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
             set((state) => ({
               notes: [optimisticNote!, ...state.notes],
             }));
+
+            // Refresh unified search cache immediately (local-first)
+            refreshUnifiedSearch();
           }
         },
 
@@ -343,6 +346,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
         set((state) => ({
           notes: [newNote, ...state.notes],
         }));
+        refreshUnifiedSearch();
         toast.success("Saved note");
       }
 
@@ -402,6 +406,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
                 note.id === noteId ? { ...note, ...updatedNote } : note,
               ),
             }));
+
+            // Refresh unified search cache immediately (local-first)
+            refreshUnifiedSearch();
           }
         },
 
@@ -483,6 +490,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
               notes: state.notes.filter((note) => note.id !== noteId),
             }));
           }
+
+          // Refresh unified search cache immediately (local-first)
+          refreshUnifiedSearch();
         },
 
         serverSync: async () => {
@@ -558,6 +568,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
           set((state) => ({
             notes: state.notes.filter((note) => !noteIds.includes(note.id)),
           }));
+
+          // Refresh unified search cache immediately (local-first)
+          refreshUnifiedSearch();
         },
 
         serverSync: async () => {
@@ -662,6 +675,9 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
                 ...state.notes.filter((n) => !noteIds.includes(n.id)),
               ],
             }));
+
+            // Refresh unified search cache immediately (local-first)
+            refreshUnifiedSearch();
           }
         },
 

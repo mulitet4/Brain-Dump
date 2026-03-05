@@ -322,22 +322,31 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
 
       const whiteboardItems: WhiteboardSearchItem[] = whiteboards
         .filter((wb) => !wb.isArchived)
-        .map((wb) => ({
-          id: wb.id,
-          type: "whiteboard" as const,
-          title: wb.title,
-          content: wb.items.map((item) => item.content).join(" "),
-          preview:
-            wb.items
-              .slice(0, 3)
-              .map((item) => generatePreview(item.content, 30))
-              .join(" • ") || "Empty whiteboard",
-          tags: wb.tags,
-          createdAt: wb.createdAt,
-          updatedAt: wb.updatedAt,
-          itemCount: wb.items.length,
-          thumbnail: wb.thumbnail,
-        }));
+        .map((wb) => {
+          const extractedItemText = wb.items
+            .map((item) => generatePreview(item.content, 120))
+            .map((text) => text.trim())
+            .filter(Boolean);
+
+          const previewText = extractedItemText.slice(0, 3).join(" • ");
+          const fallbackPreview =
+            wb.items.length > 0
+              ? `${wb.items.length} item${wb.items.length === 1 ? "" : "s"}`
+              : "Empty whiteboard";
+
+          return {
+            id: wb.id,
+            type: "whiteboard" as const,
+            title: wb.title,
+            content: extractedItemText.join(" "),
+            preview: previewText || fallbackPreview,
+            tags: wb.tags,
+            createdAt: wb.createdAt,
+            updatedAt: wb.updatedAt,
+            itemCount: wb.items.length,
+            thumbnail: wb.thumbnail,
+          };
+        });
 
       const journals: JournalSearchItem[] = offlineJournals.map((j) => ({
         id: j.id,
@@ -731,9 +740,15 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
     // This ensures local mutations are reflected
     set({ cachedData: null });
 
+    // Always reload from Dexie first for instant UI updates
+    await get().loadCache();
+    const currentQuery = get().query;
+    if (currentQuery.trim() || get().results.length > 0) {
+      get().searchLocal(currentQuery);
+    }
+
     if (!isOnline) {
-      // Offline: just reload from Dexie
-      await get().loadCache();
+      // Offline: Dexie-first load above is enough
       return;
     }
 
@@ -758,7 +773,11 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       }
 
       // Reload cache after server sync
+      set({ cachedData: null });
       await get().loadCache();
+      if (currentQuery.trim() || get().results.length > 0) {
+        get().searchLocal(currentQuery);
+      }
 
       if (process.env.NODE_ENV === "development") {
         console.log(

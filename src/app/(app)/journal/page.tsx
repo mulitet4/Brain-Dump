@@ -188,7 +188,7 @@ function JournalPageContent() {
   const isToday = currentDate === new Date().toISOString().split("T")[0];
 
   if (isInitialLoading || status === "loading") {
-    return <SplashScreen isLoading={true} />;
+    return <SplashScreen />;
   }
 
   return (
@@ -297,7 +297,7 @@ function JournalPageContent() {
 
 export default function JournalPage() {
   return (
-    <Suspense fallback={<SplashScreen isLoading={true} />}>
+    <Suspense fallback={<SplashScreen />}>
       <JournalPageContent />
     </Suspense>
   );

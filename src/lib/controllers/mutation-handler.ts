@@ -47,11 +47,11 @@ export interface MutationOptions<T> {
   data?: T;
 
   // Optimistic update function (applied immediately to UI and offline DB)
-  optimisticUpdate: () => void;
+  optimisticUpdate: () => void | Promise<void>;
 
   // Revert function (ONLY used if queueing fails - rare critical failure case)
   // In normal operation, changes are preserved and queued for retry on server failure
-  revertUpdate: () => void;
+  revertUpdate: () => void | Promise<void>;
 
   // Server sync function
   serverSync: () => Promise<any>;
@@ -112,7 +112,7 @@ export async function executeMutation<T>(
 
   // STEP 1: OPTIMISTIC UPDATE (happens FIRST, immediately)
   try {
-    optimisticUpdate();
+    await optimisticUpdate();
   } catch (error) {
     console.error("Optimistic update failed:", error);
     // Continue anyway - this is just a UI update
@@ -193,7 +193,7 @@ export async function executeMutation<T>(
 
         // Only revert if we can't queue for retry (critical failure)
         try {
-          revertUpdate();
+          await revertUpdate();
           console.log(
             `[Mutation] Reverted ${action} ${entityType} (queue failed)`,
           );
@@ -253,7 +253,7 @@ export async function executeMutation<T>(
 
       // Revert optimistic update
       try {
-        revertUpdate();
+        await revertUpdate();
       } catch (revertError) {
         console.error("Revert failed:", revertError);
       }

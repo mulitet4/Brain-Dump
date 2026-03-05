@@ -464,6 +464,10 @@ html {
     position: relative;
   }
 
+  .dark .tiptap ul[data-type="taskList"] input[type="checkbox"] {
+    border-color: hsl(var(--muted-foreground) / 0.75);
+  }
+
   .tiptap ul[data-type="taskList"] input[type="checkbox"]:checked {
     background-color: hsl(var(--primary));
     border-color: hsl(var(--primary));
@@ -538,6 +542,10 @@ ul[data-type="taskList"] input[type="checkbox"] {
   position: relative;
   flex-shrink: 0;
   margin-top: 0.25rem;
+}
+
+.dark ul[data-type="taskList"] input[type="checkbox"] {
+  border-color: hsl(var(--muted-foreground) / 0.75);
 }
 
 ul[data-type="taskList"] input[type="checkbox"]:checked {
