@@ -632,17 +632,22 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
 
         // Only sync if enough time has passed
         if (timeSinceSync > MIN_SYNC_INTERVAL_MS) {
-          const staleTypes: Array<"notes" | "journal" | "tasks"> = [];
+          const staleTypes: Array<
+            "notes" | "journal" | "tasks" | "whiteboards"
+          > = [];
 
-          const [notesStale, journalStale, tasksStale] = await Promise.all([
-            offlineDB.isCacheStale("notes", userId),
-            offlineDB.isCacheStale("journal", userId),
-            offlineDB.isCacheStale("tasks", userId),
-          ]);
+          const [notesStale, journalStale, tasksStale, whiteboardsStale] =
+            await Promise.all([
+              offlineDB.isCacheStale("notes", userId),
+              offlineDB.isCacheStale("journal", userId),
+              offlineDB.isCacheStale("tasks", userId),
+              offlineDB.isCacheStale("whiteboards", userId),
+            ]);
 
           if (notesStale) staleTypes.push("notes");
           if (journalStale) staleTypes.push("journal");
           if (tasksStale) staleTypes.push("tasks");
+          if (whiteboardsStale) staleTypes.push("whiteboards");
 
           // Trigger background sync without blocking
           if (staleTypes.length > 0) {
@@ -657,6 +662,8 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
                     return backgroundSyncJournal(userId);
                   case "tasks":
                     return backgroundSyncTasks(userId);
+                  case "whiteboards":
+                    return backgroundSyncWhiteboards(userId);
                 }
               }),
             )

@@ -4,46 +4,67 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState } from "react";
 
 interface SplashScreenProps {
-  isLoading: boolean;
-  onComplete?: () => void;
   /** Show full greeting (for home page) or just loading dots (for other pages) */
   showGreeting?: boolean;
-  /** Debug mode - keeps splash visible permanently */
-  debug?: boolean;
+  /** Called when splash is ready to be dismissed (after minimum time) */
+  onReady?: () => void;
 }
 
-export function SplashScreen({
-  isLoading,
-  onComplete,
-  showGreeting = false,
-  debug = false,
-}: SplashScreenProps) {
-  const [showSplash, setShowSplash] = useState(true);
-  const [minimumTimeElapsed, setMinimumTimeElapsed] = useState(false);
+const SESSION_KEY = "braindump_session_initialized";
 
-  // Minimum display time
+/**
+ * Check if this is first visit in browser session.
+ * Must be called on client side only.
+ */
+export function isFirstSessionVisit(): boolean {
+  if (typeof window === "undefined") return true;
+  return sessionStorage.getItem(SESSION_KEY) !== "true";
+}
+
+/**
+ * Mark that the session has been initialized (splash was shown).
+ * Must be called on client side only.
+ */
+export function markSessionInitialized(): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(SESSION_KEY, "true");
+}
+
+/**
+ * SplashScreen - Shows a welcome/loading screen.
+ *
+ * This component:
+ * 1. Always renders when mounted
+ * 2. Shows for a minimum time (2500ms for greeting, 400ms for dots)
+ * 3. Calls onReady when minimum time has passed
+ * 4. Parent is responsible for mounting/unmounting based on loading state
+ */
+export function SplashScreen({
+  showGreeting = false,
+  onReady,
+}: SplashScreenProps) {
+  const [isVisible, setIsVisible] = useState(true);
+
+  // Minimum display time before signaling ready
   useEffect(() => {
     const minTime = showGreeting ? 2500 : 400;
-    const timer = setTimeout(() => setMinimumTimeElapsed(true), minTime);
+
+    const timer = setTimeout(() => {
+      // Signal that we're ready to be dismissed
+      onReady?.();
+
+      // Start fade out
+      setTimeout(() => {
+        setIsVisible(false);
+      }, 100);
+    }, minTime);
+
     return () => clearTimeout(timer);
-  }, [showGreeting]);
-
-  // Hide splash when done (skip if debug mode)
-  useEffect(() => {
-    if (debug) return; // Never hide in debug mode
-
-    if (!isLoading && minimumTimeElapsed) {
-      const timer = setTimeout(() => {
-        setShowSplash(false);
-        onComplete?.();
-      }, 200);
-      return () => clearTimeout(timer);
-    }
-  }, [isLoading, minimumTimeElapsed, onComplete, debug]);
+  }, [showGreeting, onReady]);
 
   return (
     <AnimatePresence>
-      {showSplash && (
+      {isVisible && (
         <motion.div
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -55,29 +76,27 @@ export function SplashScreen({
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.8, delay: 1 }}
+                transition={{ duration: 0.8, delay: 0.3 }}
                 className="max-w-md text-center space-y-3"
               >
-                <>
-                  <h1 className="text-2xl md:text-3xl font-light tracking-tight text-foreground font-serif">
-                    Hi, getting things ready.
-                  </h1>
-                  <motion.p
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.6, delay: 0.5 }}
-                    className="text-base text-foreground font-light font-serif"
-                  >
-                    Hope you had a good day.
-                  </motion.p>
-                </>
+                <h1 className="text-2xl md:text-3xl font-light tracking-tight text-foreground font-serif">
+                  Hi, getting things ready
+                </h1>
+                <motion.p
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.6, delay: 0.6 }}
+                  className="text-base text-foreground font-light font-serif"
+                >
+                  hope you had a great day
+                </motion.p>
               </motion.div>
 
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.4, delay: 0.8 }}
-                className="absolute bottom-20 flex items-center gap-2"
+                className="mt-8 flex items-center gap-2"
               >
                 {[0, 1, 2].map((i) => (
                   <motion.div

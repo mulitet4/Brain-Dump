@@ -198,7 +198,6 @@ export const useJournalStore = create<JournalState>()((set, get) => ({
           }));
         }
 
-        // Save to Dexie immediately for offline persistence
         await offlineDB.saveJournalEntry({
           id: newEntry.id,
           date: newEntry.date,

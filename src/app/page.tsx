@@ -35,7 +35,11 @@ import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog"
 import { MergeNotesDialog } from "@/components/app/dialogs/merge-notes-dialog";
 import { DeleteNoteDialog } from "@/components/app/dialogs/delete-note-dialog";
 import { NotePreviewDialog } from "@/components/app/dialogs/note-preview-dialog";
-import { SplashScreen } from "@/components/app/splash-screen";
+import {
+  SplashScreen,
+  isFirstSessionVisit,
+  markSessionInitialized,
+} from "@/components/app/splash-screen";
 
 interface NoteWithTags extends OfflineNote {
   content: string;
@@ -57,10 +61,12 @@ function HomePageContent() {
 
   // Core state
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
-  // Only show initial loading if this is a true first load (no cached data)
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
-  // Track if we've completed at least one data fetch this session
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  // Track if data is still loading
+  const [isDataLoading, setIsDataLoading] = useState(true);
+  // Track if this is the first browser session visit (checked on client only)
+  const [isFirstSession, setIsFirstSession] = useState<boolean | null>(null);
+  // Track if splash screen has completed its minimum display time
+  const [splashReady, setSplashReady] = useState(false);
 
   // UI States
   const [isSearchMode, setIsSearchMode] = useState(false);
@@ -153,8 +159,16 @@ function HomePageContent() {
     }
   }, [previewNote, previewEditor]);
 
+  // Check if first browser session on mount
+  useEffect(() => {
+    setIsFirstSession(isFirstSessionVisit());
+  }, []);
+
   // Load data on mount
   useEffect(() => {
+    // Wait for first session check to complete
+    if (isFirstSession === null) return;
+
     if (session?.user) {
       if (session.user.id) {
         localStorage.setItem("userId", session.user.id);
@@ -184,29 +198,24 @@ function HomePageContent() {
         });
       }
 
-      // Fetch notes from cloud (primary data)
-      // Other content types (journal, tasks, whiteboards) will be cached lazily
-      // when search is used, via the warmCache mechanism
-      fetchNotes(true).finally(() => {
-        setIsInitialLoading(false);
-        // Warm the search cache in background after initial load
-        if (session.user.id) {
-          warmCache(session.user.id);
-        }
+      // For first session: fetch from server (skipServerSync = false)
+      // For return visits: load from Dexie cache first (skipServerSync = true, warmCache handles server)
+      const skipServerSync = !isFirstSession;
+      Promise.all([
+        fetchNotes(false, skipServerSync),
+        warmCache(session.user.id),
+      ]).finally(() => {
+        setIsDataLoading(false);
       });
     } else if (status === "unauthenticated") {
       const guestId =
         localStorage.getItem("guestUserId") || `guest-${Date.now()}`;
       localStorage.setItem("guestUserId", guestId);
       sessionStorage.setItem("userId", guestId);
-      // For guests, only fetch if needed (offline-first)
-      if (notesNeedLoad) {
-        fetchNotes().finally(() => setIsInitialLoading(false));
-      } else {
-        setIsInitialLoading(false);
-      }
+      // For guests, fetch from Dexie (offline-first)
+      fetchNotes().finally(() => setIsDataLoading(false));
     }
-  }, [session?.user, status, fetchNotes, notesNeedLoad, warmCache]);
+  }, [session?.user, status, fetchNotes, warmCache, isFirstSession]);
 
   // Restore pending note content after login
   useEffect(() => {
@@ -221,13 +230,13 @@ function HomePageContent() {
 
   // Trigger unified search on initial load to fetch ALL content types
   useEffect(() => {
-    if (!isInitialLoading && status !== "loading") {
+    if (!isDataLoading && status !== "loading") {
       // Load cache and trigger initial search with empty query
       loadCache().then(() => {
         performSearch("");
       });
     }
-  }, [isInitialLoading, status, loadCache, performSearch]);
+  }, [isDataLoading, status, loadCache, performSearch]);
 
   // Filter notes based on search query and selected tags
   // Use debounced search for typing to reduce computation
@@ -616,17 +625,46 @@ function HomePageContent() {
     [router],
   );
 
-  // Loading state - show splash screen with greeting on first session visit
-  // DEBUG: Set to true to always show splash screen for font debugging
-  const DEBUG_SPLASH = false;
-  // Only show loading screen if we have no cached data AND we're still loading
-  // This allows instant display of cached content while fresh data loads in background
-  const shouldShowLoading =
-    DEBUG_SPLASH ||
-    ((isInitialLoading || status === "loading") && !hasCachedData);
-  if (shouldShowLoading) {
+  // Show splash screen logic:
+  // 1. First browser session: Always show splash until data loads AND minimum time passes
+  // 2. Return visit in same session: Skip splash, show content immediately
+  const shouldShowSplash =
+    isFirstSession === true && // First session
+    (isDataLoading || !splashReady); // Still loading OR splash minimum time not elapsed
+
+  // Handle splash screen ready callback
+  const handleSplashReady = useCallback(() => {
+    setSplashReady(true);
+    markSessionInitialized();
+  }, []);
+
+  if (shouldShowSplash) {
+    return <SplashScreen showGreeting={true} onReady={handleSplashReady} />;
+  }
+
+  // Show loading greeting while waiting for first session check or data
+  // This is a brief flash that happens before we know if it's first session
+  if (isFirstSession === null || (isDataLoading && !hasCachedData)) {
     return (
-      <SplashScreen isLoading={true} showGreeting={true} debug={DEBUG_SPLASH} />
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center px-6">
+        <div className="max-w-md text-center space-y-3">
+          <h1 className="text-2xl md:text-3xl font-light tracking-tight text-foreground font-serif">
+            Hi, getting things ready
+          </h1>
+          <p className="text-base text-foreground font-light font-serif">
+            hope you had a great day
+          </p>
+        </div>
+        <div className="mt-8 flex items-center gap-2">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="w-1.5 h-1.5 rounded-full bg-foreground/50 animate-pulse"
+              style={{ animationDelay: `${i * 0.15}s` }}
+            />
+          ))}
+        </div>
+      </div>
     );
   }
 

@@ -7,8 +7,9 @@ Offline-first knowledge management with guest mode support. Reference for LLM ag
 1. **PostgreSQL = Source of Truth** (authenticated users)
 2. **Dexie (IndexedDB) = ONLY Offline Storage** (no localStorage)
 3. **Zustand = UI State ONLY** (no persist middleware)
-4. **Sync Queue = Offline → Online Bridge**
-5. **Guest Mode = Full Offline** (syncs on sign-in)
+4. **UI Preferences = Dexie Preferences Table** (no localStorage)
+5. **Sync Queue = Offline → Online Bridge**
+6. **Guest Mode = Full Offline** (syncs on sign-in)
 
 ## Mutation Handler
 
@@ -110,6 +111,7 @@ dailyTasks: { id, date, tasks[], userId, syncStatus, ... }
 whiteboards: { id, name, items[], userId, syncStatus, ... }
 syncQueue: { id, action, entityType, data, retries, ... }
 syncMeta: { lastSync, conflicts, ... }
+preferences: { id, userId, key, value, updatedAt }
 ```
 
 **syncStatus:** `"synced" | "pending" | "conflict"`
@@ -180,7 +182,7 @@ export const useStore = create<State>((set, get) => ({
 }));
 ```
 
-**Persist allowed for:** UI preferences (theme, sidebar state)
+**Persist not used:** UI preferences live in the Dexie `preferences` table
 
 ## File Structure
 
@@ -200,7 +202,7 @@ src/lib/
 │   ├── journal-store.ts
 │   ├── daily-tasks-store.ts
 │   ├── whiteboard-store.ts
-│   └── preferences-store.ts   # Can use persist
+│   └── preferences-store.ts   # Dexie-backed preferences
 └── types/
     └── search.ts
 

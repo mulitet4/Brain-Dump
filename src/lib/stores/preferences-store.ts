@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { offlineDB, getCurrentUserId } from "@/lib/controllers/offline-db";
 
 export type GeneralFont = "system" | "serif" | "sans" | "mono" | "geist";
 
@@ -43,8 +43,32 @@ export const FONT_OPTIONS: FontOption[] = [
   },
 ];
 
+const PREFERENCE_KEY = "generalFont";
+const LEGACY_STORAGE_KEY = "brain-dump-preferences";
+
+const isValidFont = (value: unknown): value is GeneralFont =>
+  FONT_OPTIONS.some((option) => option.id === value);
+
+const resolvePreferenceUserId = () => {
+  if (typeof window === "undefined") return "server-side";
+
+  const currentUserId = getCurrentUserId();
+  if (currentUserId !== "anonymous") return currentUserId;
+
+  const existingGuestId = localStorage.getItem("guestUserId");
+  if (existingGuestId) return existingGuestId;
+
+  const newGuestId = `guest-${
+    crypto.randomUUID ? crypto.randomUUID() : Date.now()
+  }`;
+  localStorage.setItem("guestUserId", newGuestId);
+  return newGuestId;
+};
+
 interface PreferencesState {
   generalFont: GeneralFont;
+  isHydrated: boolean;
+  hydrate: () => Promise<void>;
   setGeneralFont: (font: GeneralFont) => void;
   getGeneralFontClass: () => string;
   // Legacy alias for backward compatibility
@@ -53,47 +77,71 @@ interface PreferencesState {
   getEditorFontClass: () => string;
 }
 
-export const usePreferencesStore = create<PreferencesState>()(
-  persist(
-    (set, get) => ({
-      generalFont: "system",
+export const usePreferencesStore = create<PreferencesState>()((set, get) => ({
+  generalFont: "system",
+  isHydrated: false,
 
-      setGeneralFont: (font: GeneralFont) => {
-        set({ generalFont: font });
-      },
+  hydrate: async () => {
+    if (get().isHydrated || typeof window === "undefined") {
+      if (!get().isHydrated) set({ isHydrated: true });
+      return;
+    }
 
-      getGeneralFontClass: () => {
-        const font = get().generalFont;
-        const option = FONT_OPTIONS.find((f) => f.id === font);
-        return option?.className || "font-sans";
-      },
+    const userId = resolvePreferenceUserId();
+    let legacyFont: GeneralFont | null = null;
 
-      // Legacy aliases - point to generalFont
-      get editorFont() {
-        return get().generalFont;
-      },
-      setEditorFont: (font: GeneralFont) => {
-        set({ generalFont: font });
-      },
-      getEditorFontClass: () => {
-        return get().getGeneralFontClass();
-      },
-    }),
-    {
-      name: "brain-dump-preferences",
-      storage: createJSONStorage(() => localStorage),
-      // Migrate old editorFont to generalFont
-      migrate: (persistedState: unknown) => {
-        const state = persistedState as {
-          editorFont?: GeneralFont;
-          generalFont?: GeneralFont;
-        };
-        if (state.editorFont && !state.generalFont) {
-          return { generalFont: state.editorFont };
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      try {
+        const parsed = JSON.parse(legacyRaw);
+        const legacyState = parsed?.state ?? parsed;
+        const candidate = legacyState?.generalFont ?? legacyState?.editorFont;
+
+        if (isValidFont(candidate)) {
+          legacyFont = candidate;
+          await offlineDB.setPreference(userId, PREFERENCE_KEY, candidate);
         }
-        return state;
-      },
-      version: 1,
-    },
-  ),
-);
+      } catch {
+        // Ignore legacy parse failures
+      } finally {
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+      }
+    }
+
+    const storedFont = await offlineDB.getPreference<GeneralFont>(
+      userId,
+      PREFERENCE_KEY,
+    );
+    const nextFont = isValidFont(storedFont) ? storedFont : legacyFont;
+
+    if (nextFont) {
+      set({ generalFont: nextFont });
+    }
+
+    set({ isHydrated: true });
+  },
+
+  setGeneralFont: (font: GeneralFont) => {
+    set({ generalFont: font });
+    if (typeof window === "undefined") return;
+    const userId = resolvePreferenceUserId();
+    void offlineDB.setPreference(userId, PREFERENCE_KEY, font);
+  },
+
+  getGeneralFontClass: () => {
+    const font = get().generalFont;
+    const option = FONT_OPTIONS.find((f) => f.id === font);
+    return option?.className || "font-sans";
+  },
+
+  // Legacy aliases - point to generalFont
+  get editorFont() {
+    return get().generalFont;
+  },
+  setEditorFont: (font: GeneralFont) => {
+    get().setGeneralFont(font);
+  },
+  getEditorFontClass: () => {
+    return get().getGeneralFontClass();
+  },
+}));

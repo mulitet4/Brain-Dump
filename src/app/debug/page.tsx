@@ -291,6 +291,7 @@ export default function DebugPage() {
     if (!confirm("⚠️ Clear ALL IndexedDB data? This cannot be undone.")) return;
     try {
       await offlineDB.notes.clear();
+      await offlineDB.journal.clear();
       await offlineDB.whiteboards.clear();
       await offlineDB.dailyTasks.clear();
       await offlineDB.syncQueue.clear();

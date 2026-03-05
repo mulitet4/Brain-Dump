@@ -198,6 +198,15 @@ export interface SyncMeta {
   updatedAt: Date;
 }
 
+// UI Preferences (stored locally in Dexie)
+export interface OfflinePreference {
+  id: string;
+  userId: string;
+  key: string;
+  value: unknown;
+  updatedAt: Date;
+}
+
 // ============================================
 // DEXIE DATABASE CLASS
 // ============================================
@@ -209,6 +218,7 @@ export class OfflineDatabase extends Dexie {
   whiteboards!: Table<OfflineWhiteboard>;
   syncQueue!: Table<SyncQueue>;
   syncMeta!: Table<SyncMeta>;
+  preferences!: Table<OfflinePreference>;
 
   constructor() {
     super("BrainDumpOfflineDB");
@@ -224,6 +234,20 @@ export class OfflineDatabase extends Dexie {
         "id, title, userId, createdAt, updatedAt, syncStatus, deletedAt, isArchived",
       syncQueue: "++id, action, entityType, entityId, timestamp, retryCount",
       syncMeta: "key, updatedAt",
+    });
+
+    // Version 5 adds preferences table for UI settings
+    this.version(5).stores({
+      notes: "id, title, userId, createdAt, updatedAt, syncStatus, deletedAt",
+      journal:
+        "id, date, userId, createdAt, updatedAt, syncStatus, [userId+date]",
+      dailyTasks:
+        "id, date, userId, createdAt, updatedAt, syncStatus, [userId+date]",
+      whiteboards:
+        "id, title, userId, createdAt, updatedAt, syncStatus, deletedAt, isArchived",
+      syncQueue: "++id, action, entityType, entityId, timestamp, retryCount",
+      syncMeta: "key, updatedAt",
+      preferences: "id, userId, key, updatedAt, [userId+key]",
     });
 
     // Notes hooks
@@ -347,6 +371,29 @@ export class OfflineDatabase extends Dexie {
   async getSyncMeta(key: string) {
     const meta = await this.syncMeta.get(key);
     return meta?.value;
+  }
+
+  /**
+   * Get a stored preference value for a user.
+   */
+  async getPreference<T>(userId: string, key: string): Promise<T | null> {
+    const id = `${userId}:${key}`;
+    const pref = await this.preferences.get(id);
+    return (pref?.value as T) ?? null;
+  }
+
+  /**
+   * Set a stored preference value for a user.
+   */
+  async setPreference(userId: string, key: string, value: unknown) {
+    const id = `${userId}:${key}`;
+    await this.preferences.put({
+      id,
+      userId,
+      key,
+      value,
+      updatedAt: new Date(),
+    });
   }
 
   // ============================================

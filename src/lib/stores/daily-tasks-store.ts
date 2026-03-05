@@ -301,7 +301,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           ),
         }));
 
-        // Save to Dexie immediately for offline persistence
         await offlineDB.saveDailyTasks({
           date: task.date,
           tasks: tasksForDate.map((t) => ({
@@ -406,7 +405,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           ),
         }));
 
-        // Save to Dexie immediately for offline persistence
         await offlineDB.saveDailyTasks({
           date: task.date,
           tasks: tasksForDate.map((t) => ({
@@ -506,7 +504,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           tasks: state.tasks.filter((t) => t.id !== id),
         }));
 
-        // Save to Dexie immediately for offline persistence
         if (tasksForDate.length === 0) {
           // Delete the entire entry if no tasks remain
           await offlineDB.deleteDailyTasks(userId, task.date);
@@ -686,7 +683,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           ),
         }));
 
-        // Save to Dexie immediately for offline persistence
         if (tasksForDate.length === 0) {
           // Delete the entire entry if no tasks remain
           await offlineDB.deleteDailyTasks(userId, targetDate);

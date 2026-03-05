@@ -25,6 +25,11 @@ const FONT_STACKS: Record<GeneralFont, string> = {
  */
 export function FontProvider({ children }: { children: React.ReactNode }) {
   const generalFont = usePreferencesStore((state) => state.generalFont);
+  const hydratePreferences = usePreferencesStore((state) => state.hydrate);
+
+  useEffect(() => {
+    void hydratePreferences();
+  }, [hydratePreferences]);
 
   useEffect(() => {
     // Set CSS custom property on root - this will be inherited by everything

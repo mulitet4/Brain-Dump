@@ -5,7 +5,7 @@ import { useTheme } from "@/hooks/use-theme";
 
 /**
  * Theme provider component that initializes and manages theme state
- * Must be used as a client component to access localStorage and system preferences
+ * Must be used as a client component to access system preferences
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const { resolvedTheme } = useTheme();

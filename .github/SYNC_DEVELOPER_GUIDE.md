@@ -1,6 +1,6 @@
 # Sync & Toast Notifications Developer Guide
 
-**Last Updated:** March 3, 2026
+**Last Updated:** March 5, 2026
 
 Standardized patterns for offline-first CRUD operations with guest mode support and comprehensive user feedback via toast notifications.
 
@@ -351,6 +351,7 @@ import {
 4. **No Revert on Network Errors** (preserve user work)
 5. **Smart Toast Strategy** (avoid notification spam)
 6. **Two-Layer Auth Check** (isAuthenticated && isOnline)
+7. **Preferences in Dexie** (no zustand persist, no localStorage)
 
 ---
 
