@@ -1,9 +1,79 @@
 importScripts(
-  "https://storage.googleapis.com/workbox-cdn/releases/7.0.0/workbox-sw.js"
+  "https://storage.googleapis.com/workbox-cdn/releases/7.0.0/workbox-sw.js",
 );
+
+// ============================================
+// CACHE VERSION - Must match /public/cache-version.json and src/lib/config.ts
+// Increment to force full cache invalidation on all clients
+// ============================================
+const CACHE_VERSION = "v3.0";
+const CACHE_VERSION_KEY = "brain-dump-cache-version";
 
 // This single occurrence will be replaced by the precache manifest during build
 const manifest = self.__WB_MANIFEST || [];
+
+/**
+ * Check if cache version has changed and clear all caches if so.
+ * This runs on service worker activation.
+ */
+async function checkVersionAndClearCaches() {
+  try {
+    // Try to fetch the latest version from server
+    const response = await fetch("/cache-version.json", { cache: "no-store" });
+    if (!response.ok) {
+      console.warn(
+        "Could not fetch cache-version.json, using built-in version",
+      );
+      return false;
+    }
+
+    const { version: serverVersion } = await response.json();
+
+    // Check stored version in a dedicated cache
+    const versionCache = await caches.open("brain-dump-version");
+    const storedResponse = await versionCache.match(CACHE_VERSION_KEY);
+    const storedVersion = storedResponse ? await storedResponse.text() : null;
+
+    if (storedVersion === serverVersion) {
+      console.log(`Cache version ${serverVersion} is current`);
+      return false;
+    }
+
+    console.log(`Cache version changed: ${storedVersion} → ${serverVersion}`);
+    console.log("Clearing all caches...");
+
+    // Delete ALL caches except the version cache
+    const cacheNames = await caches.keys();
+    await Promise.all(
+      cacheNames
+        .filter((name) => name !== "brain-dump-version")
+        .map((name) => {
+          console.log(`  Deleting cache: ${name}`);
+          return caches.delete(name);
+        }),
+    );
+
+    // Store new version
+    await versionCache.put(CACHE_VERSION_KEY, new Response(serverVersion));
+
+    console.log(`✓ Caches cleared, version updated to ${serverVersion}`);
+
+    // Notify all clients to refresh
+    const clients = await self.clients.matchAll();
+    clients.forEach((client) => {
+      client.postMessage({
+        type: "CACHE_VERSION_CHANGED",
+        oldVersion: storedVersion,
+        newVersion: serverVersion,
+      });
+    });
+
+    return true;
+  } catch (error) {
+    console.error("Version check failed:", error);
+    return false;
+  }
+}
 
 // Immediately exit if running on localhost
 if (
@@ -16,7 +86,7 @@ if (
   // Configuration
   workbox.core.setCacheNameDetails({
     prefix: "brain-dump",
-    suffix: "v2", // Increment version for deployment detection
+    suffix: CACHE_VERSION, // Use centralized version
   });
 
   // Skip waiting and activate immediately for faster updates
@@ -40,7 +110,7 @@ if (
           maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
         }),
       ],
-    })
+    }),
   );
 
   // Cache images - especially icons
@@ -55,7 +125,7 @@ if (
           maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
         }),
       ],
-    })
+    }),
   );
 
   // Cache fonts
@@ -69,7 +139,7 @@ if (
           maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
         }),
       ],
-    })
+    }),
   );
 
   // Cache Google Fonts
@@ -83,7 +153,7 @@ if (
           maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
         }),
       ],
-    })
+    }),
   );
 
   workbox.routing.registerRoute(
@@ -96,66 +166,83 @@ if (
           maxAgeSeconds: 365 * 24 * 60 * 60, // 1 year
         }),
       ],
-    })
+    }),
   );
 
-  // Cache app routes specifically
+  // Cache app routes with StaleWhileRevalidate for instant loads + background refresh
+  // This ensures the app opens instantly from cache while fetching fresh content
   workbox.routing.registerRoute(
     ({ url }) =>
       url.pathname.startsWith("/app") ||
-      url.pathname.startsWith("/write") ||
-      url.pathname.startsWith("/organize"),
-    new workbox.strategies.NetworkFirst({
+      url.pathname.startsWith("/editor") ||
+      url.pathname.startsWith("/journal") ||
+      url.pathname.startsWith("/daily-tasks") ||
+      url.pathname.startsWith("/settings") ||
+      url.pathname.startsWith("/whiteboard"),
+    new workbox.strategies.StaleWhileRevalidate({
       cacheName: "app-pages",
       plugins: [
         new workbox.expiration.ExpirationPlugin({
           maxEntries: 50,
-          maxAgeSeconds: 24 * 60 * 60, // 1 day
+          maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
         }),
       ],
-    })
+    }),
   );
 
-  // Handle navigation requests to make sure offline works properly for app routes
+  // Handle navigation requests for app routes - StaleWhileRevalidate for instant offline
   workbox.routing.registerRoute(
-    ({ request }) =>
+    ({ request, url }) =>
       request.mode === "navigate" &&
-      (request.url.includes("/app") ||
-        request.url.includes("/write") ||
-        request.url.includes("/organize")),
-    new workbox.strategies.NetworkFirst({
+      (url.pathname.startsWith("/app") ||
+        url.pathname.startsWith("/editor") ||
+        url.pathname.startsWith("/journal") ||
+        url.pathname.startsWith("/daily-tasks") ||
+        url.pathname.startsWith("/settings") ||
+        url.pathname.startsWith("/whiteboard")),
+    new workbox.strategies.StaleWhileRevalidate({
       cacheName: "app-navigations",
       plugins: [
         new workbox.expiration.ExpirationPlugin({
           maxEntries: 50,
-          maxAgeSeconds: 24 * 60 * 60, // 1 day
+          maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
         }),
       ],
-    })
+    }),
   );
 
-  // Add a catch handler for failed requests
-  workbox.routing.setCatchHandler(({ event }) => {
-    // For navigation requests, try to serve the app shell
+  // Add a catch handler for failed requests - serve cached app shell for offline
+  workbox.routing.setCatchHandler(async ({ event }) => {
+    // For navigation requests, try to serve cached app routes
     if (event.request.mode === "navigate") {
-      return caches.match("/app");
+      // Try to match the exact URL first
+      const cachedResponse = await caches.match(event.request.url);
+      if (cachedResponse) return cachedResponse;
+
+      // Fall back to /app shell for any app route
+      const appShell = await caches.match("/app");
+      if (appShell) return appShell;
+
+      // Last resort: try the homepage
+      return caches.match("/");
     }
 
     return Response.error();
   });
 
-  // Network first for API routes
+  // Network first for API routes with extended cache for offline support
   workbox.routing.registerRoute(
     ({ url }) => url.pathname.startsWith("/api/"),
     new workbox.strategies.NetworkFirst({
       cacheName: "api-responses",
+      networkTimeoutSeconds: 5, // Fall back to cache after 5s timeout
       plugins: [
         new workbox.expiration.ExpirationPlugin({
-          maxEntries: 50,
-          maxAgeSeconds: 10 * 60, // 10 minutes
+          maxEntries: 100,
+          maxAgeSeconds: 60 * 60, // 60 minutes - extended for better offline
         }),
       ],
-    })
+    }),
   );
 
   // Network first for other navigation requests
@@ -169,7 +256,7 @@ if (
           maxAgeSeconds: 24 * 60 * 60, // 1 day
         }),
       ],
-    })
+    }),
   );
 
   // Cache manifest and icons
@@ -178,7 +265,7 @@ if (
       url.pathname === "/manifest.json" || url.pathname.includes("/icons/"),
     new workbox.strategies.StaleWhileRevalidate({
       cacheName: "manifest-icons",
-    })
+    }),
   );
 }
 
@@ -209,13 +296,19 @@ self.addEventListener("install", (event) => {
     return;
   }
 
-  // Pre-cache critical assets for faster startup
+  // Pre-cache critical assets AND app shell routes for instant offline startup
   event.waitUntil(
     caches
       .open("brain-dump-precache-v2")
       .then((cache) => {
+        // Precache all critical app routes for instant mobile startup
         return cache.addAll([
           "/",
+          "/app",
+          "/editor",
+          "/journal",
+          "/daily-tasks",
+          "/settings",
           "/manifest.json",
           "/icons/icon-72x72.png",
           "/icons/icon-96x96.png",
@@ -231,10 +324,15 @@ self.addEventListener("install", (event) => {
         // Skip waiting to activate immediately
         return self.skipWaiting();
       })
+      .catch((error) => {
+        console.warn("Precache failed for some assets:", error);
+        // Still skip waiting even if some assets fail
+        return self.skipWaiting();
+      }),
   );
 });
 
-// Enhanced activation with thorough cache cleanup
+// Enhanced activation with version check and thorough cache cleanup
 self.addEventListener("activate", (event) => {
   // Skip cache cleanup on localhost
   if (
@@ -245,35 +343,47 @@ self.addEventListener("activate", (event) => {
   }
 
   event.waitUntil(
-    Promise.all([
-      // Clean up old caches
-      caches.keys().then((cacheNames) => {
-        return Promise.all(
+    (async () => {
+      // First, check if version changed and clear all caches if so
+      const versionChanged = await checkVersionAndClearCaches();
+
+      if (!versionChanged) {
+        // Version didn't change, just clean up old version caches
+        const cacheNames = await caches.keys();
+        await Promise.all(
           cacheNames
             .filter((cacheName) => {
               // Remove old brain-dump caches that don't match current version
+              // Keep version cache and current version caches
+              if (cacheName === "brain-dump-version") return false;
+              if (cacheName.includes(`-${CACHE_VERSION}`)) return false;
+
+              // Delete old version caches
               return (
-                cacheName.startsWith("brain-dump-") &&
-                !cacheName.includes("-v2")
+                cacheName.startsWith("brain-dump-") ||
+                cacheName.includes("-v1") ||
+                cacheName.includes("-v2")
               );
             })
             .map((cacheName) => {
+              console.log("Deleting old cache:", cacheName);
               return caches.delete(cacheName);
-            })
+            }),
         );
-      }),
+      }
+
       // Claim all clients immediately
-      clients.claim().then(() => {
-        // Notify all clients about the activation
-        return clients.matchAll().then((clients) => {
-          clients.forEach((client) => {
-            client.postMessage({
-              type: "SW_ACTIVATED",
-              isUpdate: true,
-            });
-          });
+      await clients.claim();
+
+      // Notify all clients about the activation
+      const allClients = await clients.matchAll();
+      allClients.forEach((client) => {
+        client.postMessage({
+          type: "SW_ACTIVATED",
+          isUpdate: true,
+          version: CACHE_VERSION,
         });
-      }),
-    ])
+      });
+    })(),
   );
 });

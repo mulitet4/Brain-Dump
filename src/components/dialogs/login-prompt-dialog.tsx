@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 
 type PromptContext = "note" | "whiteboard" | "voice" | "general";
 

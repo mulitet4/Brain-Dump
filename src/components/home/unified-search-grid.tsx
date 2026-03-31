@@ -6,9 +6,9 @@ import Masonry from "react-masonry-css";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 import parse from "html-react-parser";
-import CalendarEventButton from "@/components/app/calendar-event-button";
+import CalendarEventButton from "@/components/shared/calendar-event-button";
 import {
   ContextMenu,
   ContextMenuContent,

@@ -5,9 +5,9 @@ import { useSession } from "next-auth/react";
 import { useCallback, useState, useEffect, Suspense } from "react";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
-import { Whiteboard } from "@/components/app/whiteboard";
-import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
-import { SplashScreen } from "@/components/app/splash-screen";
+import { Whiteboard } from "@/components/whiteboard/whiteboard";
+import { LoginPromptDialog } from "@/components/dialogs/login-prompt-dialog";
+import { SplashScreen } from "@/components/shared/splash-screen";
 import {
   useWhiteboardStore,
   itemsToNotes,

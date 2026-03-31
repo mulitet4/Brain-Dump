@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 
 /** Get days in month */
 function getDaysInMonth(year: number, month: number): number {

@@ -1,4 +1,4 @@
-import { ModuleCommandMenu } from "@/components/app/module-command-menu";
+import { ModuleCommandMenu } from "@/components/layout/module-command-menu";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (

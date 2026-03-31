@@ -18,17 +18,20 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { id, title, content } = await req.json();
+    const { id, title, content, tags } = await req.json();
 
-    // createNote will handle tag generation internally
-    // Support for offline-generated IDs
-    const note = await createNote(session.user.id, title, content, id);
+    // createNote will handle tag generation internally if tags not provided
+    // Support for offline-generated IDs and client-provided tags
+    const note = await createNote(session.user.id, title, content, id, tags);
     return NextResponse.json(note);
   } catch (error) {
     console.error("Error creating note:", error);
+    // Return more detailed error info for debugging
+    const errorMessage =
+      error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json(
-      { error: "Failed to create note" },
-      { status: 500 }
+      { error: "Failed to create note", details: errorMessage },
+      { status: 500 },
     );
   }
 }
@@ -47,7 +50,7 @@ export async function GET(req: NextRequest) {
     console.error("Error fetching notes:", error);
     return NextResponse.json(
       { error: "Failed to fetch notes" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -67,7 +70,7 @@ export async function DELETE(req: NextRequest) {
     console.error("Error deleting note:", error);
     return NextResponse.json(
       { error: "Failed to delete note" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -90,7 +93,7 @@ export async function PUT(req: NextRequest) {
         title,
         content,
         session.user.id,
-        tags
+        tags,
       );
       return NextResponse.json(note);
     } else if (data.operation === "merge") {
@@ -109,7 +112,7 @@ export async function PUT(req: NextRequest) {
     console.error("Error updating note:", error);
     return NextResponse.json(
       { error: "Failed to update note" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

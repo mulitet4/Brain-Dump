@@ -55,6 +55,23 @@ const nextConfig = {
         ],
       },
       {
+        source: "/cache-version.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Pragma",
+            value: "no-cache",
+          },
+          {
+            key: "Expires",
+            value: "0",
+          },
+        ],
+      },
+      {
         source: "/(.*)",
         headers: [
           {
@@ -94,7 +111,7 @@ const pwaConfig = {
       if (
         asset.name.startsWith("server/") ||
         asset.name.match(
-          /^((app-|^)build-manifest\.json|react-loadable-manifest\.json)$/
+          /^((app-|^)build-manifest\.json|react-loadable-manifest\.json)$/,
         )
       ) {
         return true;

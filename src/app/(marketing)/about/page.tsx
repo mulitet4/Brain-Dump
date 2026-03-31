@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
-import { SpaciousAiButton } from "@/components/app/buttons/spacious-ai-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
+import { SpaciousAiButton } from "@/components/marketing/spacious-ai-button";
 import Image from "next/image";
-import ProductCard from "@/components/landing/product-card";
-import ParticleGlobe from "@/components/landing/particle-globe";
-import InstallPWAButton from "@/components/app/install-pwa-button";
+import ProductCard from "@/components/marketing/product-card";
+import ParticleGlobe from "@/components/marketing/particle-globe";
+import InstallPWAButton from "@/components/marketing/install-pwa-button";
 import { motion } from "framer-motion";
 import {
   Stars,

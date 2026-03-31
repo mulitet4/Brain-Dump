@@ -1,0 +1,11 @@
+{
+  "version": "v3.0",
+  "_comment": "INCREMENT VERSION TO INVALIDATE ALL CACHED DATA. This is the ONLY file you need to update.",
+  "_clears": [
+    "Service Worker caches (static assets, API responses, pages)",
+    "IndexedDB database (notes, journal, tasks, whiteboards, sync queue)",
+    "Local storage cache metadata"
+  ],
+  "_format": "v{major}.{minor} - e.g. v3.0, v3.1, v4.0",
+  "lastUpdated": "2026-03-31"
+}

@@ -18,11 +18,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDailyTasksStore, DailyTask } from "@/lib/stores/daily-tasks-store";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
-import { MiniCalendar } from "@/components/app/mini-calendar";
+import { ElegantButton } from "@/components/shared/elegant-button";
+import { MiniCalendar } from "@/components/shared/mini-calendar";
 import { Input } from "@/components/ui/input";
 import { useRouter, useSearchParams } from "next/navigation";
-import { SplashScreen } from "@/components/app/splash-screen";
+import { SplashScreen } from "@/components/shared/splash-screen";
 
 /** Format date for display */
 function formatDateDisplay(dateStr: string): string {

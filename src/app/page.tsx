@@ -26,18 +26,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LayoutGrid, Mic, ListTodo, BookOpen } from "lucide-react";
 
 // Component imports
-import { MainHeader } from "@/components/app/main-header";
-import { RadialModuleMenu } from "@/components/app/radial-module-menu";
-import { UnifiedSearchGrid } from "@/components/app/unified-search-grid";
-import { LoginPromptDialog } from "@/components/app/dialogs/login-prompt-dialog";
-import { MergeNotesDialog } from "@/components/app/dialogs/merge-notes-dialog";
-import { DeleteNoteDialog } from "@/components/app/dialogs/delete-note-dialog";
-import { NotePreviewDialog } from "@/components/app/dialogs/note-preview-dialog";
+import { MainHeader } from "@/components/home/main-header";
+import { RadialModuleMenu } from "@/components/home/radial-module-menu";
+import { UnifiedSearchGrid } from "@/components/home/unified-search-grid";
+import { LoginPromptDialog } from "@/components/dialogs/login-prompt-dialog";
+import { MergeNotesDialog } from "@/components/dialogs/merge-notes-dialog";
+import { DeleteNoteDialog } from "@/components/dialogs/delete-note-dialog";
+import { NotePreviewDialog } from "@/components/dialogs/note-preview-dialog";
 import {
   SplashScreen,
   isFirstSessionVisit,
   markSessionInitialized,
-} from "@/components/app/splash-screen";
+} from "@/components/shared/splash-screen";
 
 interface NoteWithTags extends OfflineNote {
   content: string;

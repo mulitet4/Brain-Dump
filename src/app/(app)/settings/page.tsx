@@ -16,16 +16,19 @@ import {
   Mic,
   Sparkles,
   Crown,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
-import { ThemeToggle } from "@/components/app/theme-toggle";
+import { ElegantButton } from "@/components/shared/elegant-button";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   usePreferencesStore,
   FONT_OPTIONS,
 } from "@/lib/stores/preferences-store";
+import { forceCacheReset } from "@/lib/controllers/offline-db";
+import { useCacheVersion } from "@/components/pwa/cache-version-checker";
 import {
   Card,
   CardContent,
@@ -108,6 +111,8 @@ export default function SettingsPage() {
   const [hasCalendarAccess, setHasCalendarAccess] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(true);
   const [isCalendarLoading, setIsCalendarLoading] = useState(false);
+  const [isResettingCache, setIsResettingCache] = useState(false);
+  const cacheVersion = useCacheVersion();
 
   useEffect(() => {
     if (session?.user?.name) {
@@ -727,6 +732,57 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         )}
+
+        {/* Danger Zone - Cache Reset */}
+        <Card className="card-style border-destructive/50">
+          <CardHeader>
+            <CardTitle className="instrument-serif-regular text-destructive">
+              Danger Zone
+            </CardTitle>
+            <CardDescription>
+              Irreversible actions that affect your local data
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex-1">
+                <h4 className="font-medium text-sm">Clear All Local Data</h4>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Deletes all cached data, IndexedDB, and service worker caches.
+                  Your server data will be re-synced on next load.
+                </p>
+                <p className="text-xs text-muted-foreground/70 mt-1">
+                  Cache version: {cacheVersion || "loading..."}
+                </p>
+              </div>
+              <ElegantButton
+                onClick={async () => {
+                  if (
+                    confirm(
+                      "This will clear all local data and reload the app. Continue?",
+                    )
+                  ) {
+                    setIsResettingCache(true);
+                    toast.loading("Clearing all cached data...");
+                    try {
+                      await forceCacheReset();
+                      // Page will reload automatically
+                    } catch (error) {
+                      console.error("Cache reset failed:", error);
+                      toast.error("Failed to clear cache");
+                      setIsResettingCache(false);
+                    }
+                  }
+                }}
+                disabled={isResettingCache}
+                className="text-destructive hover:text-destructive"
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                {isResettingCache ? "Clearing..." : "Clear Data"}
+              </ElegantButton>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </motion.div>
   );

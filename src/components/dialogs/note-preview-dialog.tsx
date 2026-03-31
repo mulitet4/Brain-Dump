@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 import { X } from "lucide-react";
 import { OfflineNote } from "@/lib/controllers/offline-db";
 

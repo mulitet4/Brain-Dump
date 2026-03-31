@@ -12,8 +12,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { SpaciousAiButton } from "./buttons/spacious-ai-button";
-import { ElegantButton } from "./buttons/elegant-button";
+import { SpaciousAiButton } from "@/components/marketing/spacious-ai-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 
 interface ModuleOption {
   id: string;

@@ -4,7 +4,8 @@ import { FontProvider } from "@/components/providers/font-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { poppins, geistMono } from "@/lib/utils";
 import { Analytics } from "@vercel/analytics/react";
-import PWARegister from "@/components/app/pwa-register-workbox";
+import PWARegister from "@/components/pwa/pwa-register-workbox";
+import { CacheVersionChecker } from "@/components/pwa/cache-version-checker";
 
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
@@ -127,6 +128,7 @@ export default function RootLayout({
             <Toaster position="bottom-right" />
           </NextAuthProvider>
         </ThemeProvider>
+        <CacheVersionChecker />
         <PWARegister />
         <Analytics />
       </body>

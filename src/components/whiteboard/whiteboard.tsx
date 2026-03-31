@@ -17,7 +17,7 @@ import {
   AlertCircle,
   Save,
 } from "lucide-react";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
-import { NoteEditor } from "@/components/app/note-editor";
+import { NoteEditor } from "@/components/editor/note-editor";
 import { useOfflineNotesStore } from "@/lib/stores/offline-notes-store";
 
 interface NoteWithTags {

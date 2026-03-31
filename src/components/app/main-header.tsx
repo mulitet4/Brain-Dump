@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Logo from "@/components/images/logo.png";
 import { Input } from "@/components/ui/input";
 import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { SyncStatusIndicator } from "@/components/app/sync-status-indicator";
 import { Search, X, Settings as GearIcon } from "lucide-react";
 
 interface MainHeaderProps {
@@ -88,6 +89,18 @@ export function MainHeader({
               <X className="h-4 w-4" />
             </ElegantButton>
           </div>
+        </div>
+
+        {/* Sync status indicator - shows sync health */}
+        <div
+          id="sync-status-wrapper"
+          className={`flex-shrink-0 flex items-center transition-all duration-200 ${
+            isSearchMode
+              ? "opacity-0 scale-75 pointer-events-none"
+              : "opacity-100 scale-100 pointer-events-auto"
+          }`}
+        >
+          <SyncStatusIndicator showLabel={false} size="sm" />
         </div>
 
         {/* Settings button - always rendered, just styled differently */}

@@ -23,7 +23,7 @@ import {
   Zap,
   ChevronRight,
 } from "lucide-react";
-import { ElegantButton } from "@/components/app/buttons/elegant-button";
+import { ElegantButton } from "@/components/shared/elegant-button";
 import { toast } from "sonner";
 
 // User personas with relevant use cases
@@ -66,7 +66,7 @@ const Onboarding = () => {
     setSelectedUseCases((prev) =>
       prev.includes(useCaseId)
         ? prev.filter((id) => id !== useCaseId)
-        : [...prev, useCaseId]
+        : [...prev, useCaseId],
     );
   };
 
@@ -144,8 +144,8 @@ const Onboarding = () => {
                 s === step
                   ? "w-16 bg-foreground"
                   : s < step
-                  ? "w-8 bg-foreground/60"
-                  : "w-8 bg-muted"
+                    ? "w-8 bg-foreground/60"
+                    : "w-8 bg-muted"
               }`}
             />
           ))}

@@ -10,6 +10,119 @@ import type {
   SearchItemType,
   generatePreview as generatePreviewFn,
 } from "@/lib/types/search";
+import { CACHE_VERSION_KEY } from "@/lib/config";
+
+// ============================================
+// CACHE VERSION CHECK - Nuclear reset on version change
+// ============================================
+
+/**
+ * Fetch the current cache version from /cache-version.json
+ * This is the single source of truth for cache versioning.
+ */
+async function fetchCurrentVersion(): Promise<string | null> {
+  try {
+    const response = await fetch("/cache-version.json", { cache: "no-store" });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data.version || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Check if cache version has changed and perform full reset if needed.
+ * Call this BEFORE accessing any IndexedDB data.
+ *
+ * @returns true if a reset was performed, false otherwise
+ */
+export async function checkAndResetCacheVersion(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+
+  const currentVersion = await fetchCurrentVersion();
+  if (!currentVersion) {
+    console.warn("Could not fetch cache version, skipping check");
+    return false;
+  }
+
+  const storedVersion = localStorage.getItem(CACHE_VERSION_KEY);
+
+  if (storedVersion === currentVersion) {
+    // Version matches, no reset needed
+    return false;
+  }
+
+  console.log(
+    `Cache version mismatch: stored=${storedVersion}, current=${currentVersion}`,
+  );
+  console.log("Performing full cache reset...");
+
+  try {
+    // 1. Delete IndexedDB database entirely
+    await Dexie.delete("BrainDumpOfflineDB");
+    console.log("✓ IndexedDB cleared");
+
+    // 2. Clear all service worker caches
+    if ("caches" in window) {
+      const cacheNames = await caches.keys();
+      await Promise.all(
+        cacheNames.map((cacheName) => {
+          console.log(`  Deleting cache: ${cacheName}`);
+          return caches.delete(cacheName);
+        }),
+      );
+      console.log("✓ Service worker caches cleared");
+    }
+
+    // 3. Unregister service workers to force fresh install
+    if ("serviceWorker" in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((reg) => reg.unregister()));
+      console.log("✓ Service workers unregistered");
+    }
+
+    // 4. Clear cache-related localStorage items (preserve auth)
+    const keysToRemove = [
+      "cache_notes_timestamp",
+      "cache_journal_timestamp",
+      "cache_tasks_timestamp",
+      "cache_whiteboards_timestamp",
+      "lastSyncTime",
+    ];
+    keysToRemove.forEach((key) => localStorage.removeItem(key));
+    console.log("✓ Cache metadata cleared");
+
+    // 5. Store new version
+    localStorage.setItem(CACHE_VERSION_KEY, currentVersion);
+    console.log(`✓ Version updated to ${currentVersion}`);
+
+    // 6. Reload page to reinitialize everything fresh
+    console.log("Reloading page for fresh start...");
+    window.location.reload();
+
+    return true;
+  } catch (error) {
+    console.error("Failed to reset cache:", error);
+    // Still update version to prevent infinite reset loop
+    if (currentVersion) {
+      localStorage.setItem(CACHE_VERSION_KEY, currentVersion);
+    }
+    return false;
+  }
+}
+
+/**
+ * Force a cache reset regardless of version.
+ * Useful for debugging or manual "nuke everything" button.
+ */
+export async function forceCacheReset(): Promise<void> {
+  if (typeof window === "undefined") return;
+
+  // Remove stored version to trigger reset
+  localStorage.removeItem(CACHE_VERSION_KEY);
+  await checkAndResetCacheVersion();
+}
 
 // ============================================
 // AUTH HELPERS (Centralized for consistency)
@@ -328,21 +441,47 @@ export class OfflineDatabase extends Dexie {
   }
 
   // Helper methods for sync queue management
+  /**
+   * Add an item to the sync queue with deduplication.
+   * If an identical action for the same entity already exists, updates its data
+   * instead of creating a duplicate. This prevents queue bloat from rapid edits.
+   */
   async addToSyncQueue(
     action: SyncQueue["action"],
     entityType: SyncQueue["entityType"],
     entityId: string,
     data?: unknown,
   ) {
-    await this.syncQueue.add({
-      action,
-      entityType,
-      entityId,
-      data,
-      timestamp: new Date(),
-      retryCount: 0,
-      maxRetries: 3,
-    });
+    // Check for existing queue item with same entityType and entityId
+    const existing = await this.syncQueue
+      .where({ entityType, entityId })
+      .first();
+
+    if (existing) {
+      // Update existing queue item instead of creating duplicate
+      // Keep the original action if it's a create (to ensure server gets create not update)
+      // Otherwise use the new action (update/delete takes precedence)
+      const newAction = existing.action === "create" ? "create" : action;
+      await this.syncQueue.update(existing.id!, {
+        action: newAction,
+        data,
+        timestamp: new Date(),
+        // Reset retry count since this is a fresh mutation
+        retryCount: 0,
+        error: undefined,
+      });
+    } else {
+      // No existing item, create new queue entry
+      await this.syncQueue.add({
+        action,
+        entityType,
+        entityId,
+        data,
+        timestamp: new Date(),
+        retryCount: 0,
+        maxRetries: 3,
+      });
+    }
   }
 
   async clearSyncQueue(entityType?: string, entityId?: string) {
@@ -357,6 +496,56 @@ export class OfflineDatabase extends Dexie {
 
   async getPendingSyncItems() {
     return await this.syncQueue.orderBy("timestamp").toArray();
+  }
+
+  /**
+   * Clean up stale sync queue items that have exceeded max retries
+   * and are older than the specified threshold (default 24 hours).
+   * This prevents queue bloat from permanently failed items.
+   */
+  async cleanupStaleSyncItems(
+    maxAgeMs: number = 24 * 60 * 60 * 1000,
+  ): Promise<number> {
+    const cutoffDate = new Date(Date.now() - maxAgeMs);
+    const staleItems = await this.syncQueue
+      .filter((item) => {
+        const isOld = item.timestamp < cutoffDate;
+        const hasExceededRetries = item.retryCount >= item.maxRetries;
+        return isOld && hasExceededRetries;
+      })
+      .toArray();
+
+    // Delete stale items and mark their entities as conflict if still pending
+    for (const item of staleItems) {
+      // Mark entity as conflict so user knows sync failed
+      try {
+        switch (item.entityType) {
+          case "note":
+            await this.notes.update(item.entityId, { syncStatus: "conflict" });
+            break;
+          case "journal":
+            await this.journal.update(item.entityId, {
+              syncStatus: "conflict",
+            });
+            break;
+          case "dailyTasks":
+            await this.dailyTasks.update(item.entityId, {
+              syncStatus: "conflict",
+            });
+            break;
+          case "whiteboard":
+            await this.whiteboards.update(item.entityId, {
+              syncStatus: "conflict",
+            });
+            break;
+        }
+      } catch {
+        // Entity might not exist anymore, ignore
+      }
+      await this.syncQueue.delete(item.id!);
+    }
+
+    return staleItems.length;
   }
 
   // Sync metadata management
@@ -442,6 +631,8 @@ export class OfflineDatabase extends Dexie {
 
   /**
    * Bulk upsert notes from server (replaces/updates local cache)
+   * IMPORTANT: Never overwrites local pending changes - they take precedence
+   * to prevent data loss from race conditions during sync.
    */
   async cacheNotesFromServer(
     userId: string,
@@ -457,12 +648,17 @@ export class OfflineDatabase extends Dexie {
     await this.transaction("rw", this.notes, async () => {
       for (const note of notes) {
         const existing = await this.notes.get(note.id);
-        // Only update if server data is newer or doesn't exist locally
-        if (
-          !existing ||
-          existing.syncStatus === "synced" ||
-          new Date(note.updatedAt) > new Date(existing.updatedAt)
-        ) {
+
+        // CRITICAL: Never overwrite pending local changes
+        // This prevents race conditions where server sync overwrites unsaved local edits
+        if (existing?.syncStatus === "pending") {
+          // Local has unsaved changes, skip server update for this note
+          // The pending changes will be synced to server later
+          continue;
+        }
+
+        // Safe to update: either doesn't exist locally, or local is already synced
+        if (!existing || existing.syncStatus === "synced") {
           await this.notes.put({
             id: note.id,
             title: note.title,

@@ -29,13 +29,44 @@ export class SyncService {
   private syncInterval?: NodeJS.Timeout;
   private listeners: Array<(status: SyncStatus) => void> = [];
   private retryTimeout?: NodeJS.Timeout;
+  private cleanupInterval?: NodeJS.Timeout;
+
+  // Exponential backoff delays in milliseconds: 5s, 30s, 5min
+  private static RETRY_DELAYS = [5000, 30000, 300000];
 
   constructor() {
     // Only initialize if we're in the browser
     if (typeof window !== "undefined") {
       this.setupOnlineListener();
       this.startPeriodicSync();
+      this.startPeriodicCleanup();
     }
+  }
+
+  /**
+   * Start periodic cleanup of stale sync queue items (every 5 minutes)
+   */
+  private startPeriodicCleanup() {
+    this.cleanupInterval = setInterval(
+      async () => {
+        if (offlineDB) {
+          const cleaned = await offlineDB.cleanupStaleSyncItems();
+          if (cleaned > 0) {
+            console.log(`Cleaned up ${cleaned} stale sync queue items`);
+            this.notifyStatusChange();
+          }
+        }
+      },
+      5 * 60 * 1000,
+    ); // Every 5 minutes
+  }
+
+  /**
+   * Calculate backoff delay based on retry count
+   */
+  private getBackoffDelay(retryCount: number): number {
+    const delays = SyncService.RETRY_DELAYS;
+    return delays[Math.min(retryCount, delays.length - 1)];
   }
 
   private setupOnlineListener() {
@@ -135,8 +166,19 @@ export class SyncService {
 
     // Get all pending sync operations
     const pendingItems = await offlineDB.getPendingSyncItems();
+    const now = Date.now();
 
     for (const item of pendingItems) {
+      // Skip items that are still in backoff period
+      if (item.retryCount > 0) {
+        const backoffDelay = this.getBackoffDelay(item.retryCount - 1);
+        const timeSinceLastAttempt = now - new Date(item.timestamp).getTime();
+        if (timeSinceLastAttempt < backoffDelay) {
+          // Item is still in backoff, skip until next sync cycle
+          continue;
+        }
+      }
+
       try {
         await this.syncItem(item);
         // syncItem already handles queue deletion on success
@@ -146,9 +188,11 @@ export class SyncService {
           error,
         );
 
-        // Increment retry count
+        // Increment retry count and update timestamp for backoff calculation
+        const newRetryCount = item.retryCount + 1;
         await offlineDB.syncQueue.update(item.id!, {
-          retryCount: item.retryCount + 1,
+          retryCount: newRetryCount,
+          timestamp: new Date(), // Update timestamp for backoff calculation
           error: error instanceof Error ? error.message : "Unknown error",
         });
 

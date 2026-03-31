@@ -3,6 +3,16 @@ import {
   SUBSCRIPTION_CURRENCY,
 } from "@/lib/controllers/subscriptions";
 
+// ============================================
+// CACHE VERSION - Single source of truth is /public/cache-version.json
+// ============================================
+// To invalidate all cached data, update the "version" field in:
+//   /public/cache-version.json
+// That's the ONLY file you need to change.
+
+// Key used to store version in localStorage (do not change)
+export const CACHE_VERSION_KEY = "brain-dump-cache-version";
+
 export const pricingConfig = {
   plans: [
     {
