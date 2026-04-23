@@ -173,7 +173,6 @@ if (
   // This ensures the app opens instantly from cache while fetching fresh content
   workbox.routing.registerRoute(
     ({ url }) =>
-      url.pathname.startsWith("/app") ||
       url.pathname.startsWith("/editor") ||
       url.pathname.startsWith("/journal") ||
       url.pathname.startsWith("/daily-tasks") ||
@@ -194,8 +193,7 @@ if (
   workbox.routing.registerRoute(
     ({ request, url }) =>
       request.mode === "navigate" &&
-      (url.pathname.startsWith("/app") ||
-        url.pathname.startsWith("/editor") ||
+      (url.pathname.startsWith("/editor") ||
         url.pathname.startsWith("/journal") ||
         url.pathname.startsWith("/daily-tasks") ||
         url.pathname.startsWith("/settings") ||
@@ -219,12 +217,16 @@ if (
       const cachedResponse = await caches.match(event.request.url);
       if (cachedResponse) return cachedResponse;
 
-      // Fall back to /app shell for any app route
-      const appShell = await caches.match("/app");
-      if (appShell) return appShell;
+      // Fall back to homepage shell for app routes
+      const homeShell = await caches.match("/");
+      if (homeShell) return homeShell;
 
-      // Last resort: try the homepage
-      return caches.match("/");
+      // Last resort: offline response
+      return new Response("Offline", {
+        status: 503,
+        statusText: "Offline",
+        headers: { "Content-Type": "text/plain" },
+      });
     }
 
     return Response.error();
@@ -269,6 +271,47 @@ if (
   );
 }
 
+// ============================================
+// BACKGROUND SYNC - fires when browser comes back online, even if tab closed
+// ============================================
+
+/**
+ * Notify open clients to flush the Dexie sync queue.
+ * If no clients open, re-throw so the browser retries the sync event.
+ */
+async function handleBackgroundSync() {
+  const allClients = await self.clients.matchAll({
+    includeUncontrolled: true,
+    type: "window",
+  });
+
+  if (allClients.length > 0) {
+    // App is open in at least one tab — tell it to sync now
+    allClients.forEach((client) =>
+      client.postMessage({ type: "SW_TRIGGER_SYNC" }),
+    );
+    return;
+  }
+
+  // No clients open. Re-throw so the browser retries when a window opens.
+  // (Background Sync guarantees delivery once a client IS open.)
+  throw new Error("No clients open — sync deferred until next app visit");
+}
+
+// One-shot Background Sync: triggered on registration + when back online
+self.addEventListener("sync", (event) => {
+  if (event.tag === "brain-dump-sync") {
+    event.waitUntil(handleBackgroundSync());
+  }
+});
+
+// Periodic Background Sync: Chrome/Android — fires at regular intervals
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag === "brain-dump-periodic-sync") {
+    event.waitUntil(handleBackgroundSync());
+  }
+});
+
 // Listen for messages from the client
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
@@ -281,6 +324,13 @@ self.addEventListener("message", (event) => {
     event.ports[0].postMessage({
       type: "UPDATE_CHECK_COMPLETE",
       hasUpdate: false, // This will be determined by the registration update
+    });
+  }
+
+  // Register one-shot Background Sync on demand (e.g. after a failed write)
+  if (event.data && event.data.type === "REGISTER_SYNC") {
+    self.registration.sync.register("brain-dump-sync").catch(() => {
+      /* sync not supported */
     });
   }
 });
@@ -300,15 +350,15 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open("brain-dump-precache-v2")
-      .then((cache) => {
-        // Precache all critical app routes for instant mobile startup
-        return cache.addAll([
+      .then(async (cache) => {
+        // Precache critical routes individually so one failure doesn't abort everything
+        const criticalAssets = [
           "/",
-          "/app",
           "/editor",
           "/journal",
           "/daily-tasks",
           "/settings",
+          "/whiteboard",
           "/manifest.json",
           "/icons/icon-72x72.png",
           "/icons/icon-96x96.png",
@@ -318,7 +368,15 @@ self.addEventListener("install", (event) => {
           "/icons/icon-192x192.png",
           "/icons/icon-384x384.png",
           "/icons/icon-512x512.png",
-        ]);
+        ];
+
+        const results = await Promise.allSettled(
+          criticalAssets.map((asset) => cache.add(asset)),
+        );
+
+        if (results.some((result) => result.status === "rejected")) {
+          console.warn("Some critical assets failed to precache");
+        }
       })
       .then(() => {
         // Skip waiting to activate immediately

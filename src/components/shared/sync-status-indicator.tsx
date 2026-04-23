@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Check, Loader2, WifiOff, AlertCircle, Cloud } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { offlineDB } from "@/lib/controllers/offline-db";
+import { syncService } from "@/lib/controllers/sync-service";
 
 export type SyncStatus = "synced" | "syncing" | "offline" | "error" | "pending";
 
@@ -55,33 +56,48 @@ export function SyncStatusIndicator({
     };
   }, []);
 
-  // Poll sync queue to determine status
+  // Subscribe to centralized sync service for accurate cross-module status
   useEffect(() => {
-    const checkSyncStatus = async () => {
+    let isMounted = true;
+
+    const fallbackCheck = async () => {
       try {
         const count = await offlineDB.getSyncQueueCount();
+        if (!isMounted) return;
         setPendingCount(count);
-
-        if (!isOnline) {
-          setStatus("offline");
-        } else if (count > 0) {
-          setStatus("pending");
-        } else {
-          setStatus("synced");
-        }
+        setStatus(!isOnline ? "offline" : count > 0 ? "pending" : "synced");
       } catch (error) {
+        if (!isMounted) return;
         console.error("Failed to check sync status:", error);
         setStatus("error");
       }
     };
 
-    // Check immediately
-    checkSyncStatus();
+    // Initial status while waiting for service updates
+    void fallbackCheck();
 
-    // Poll every 5 seconds
-    const interval = setInterval(checkSyncStatus, 5000);
+    const unsubscribe = syncService.onStatusChange((syncState) => {
+      if (!isMounted) return;
 
-    return () => clearInterval(interval);
+      setPendingCount(syncState.pendingOperations);
+
+      if (!syncState.isOnline) {
+        setStatus("offline");
+      } else if (syncState.isSyncing) {
+        setStatus("syncing");
+      } else if (syncState.syncErrors.length > 0) {
+        setStatus("error");
+      } else if (syncState.pendingOperations > 0) {
+        setStatus("pending");
+      } else {
+        setStatus("synced");
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
   }, [isOnline]);
 
   // Size classes

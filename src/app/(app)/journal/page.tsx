@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ChevronLeft, ChevronRight, Calendar } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { addDaysToDateString, cn, getLocalDateString } from "@/lib/utils";
 import { useJournalStore, JournalEntry } from "@/lib/stores/journal-store";
 import { usePreferencesStore } from "@/lib/stores/preferences-store";
 import { ElegantButton } from "@/components/shared/elegant-button";
@@ -168,24 +168,18 @@ function JournalPageContent() {
   );
 
   const goToPrevDay = () => {
-    const date = new Date(currentDate + "T00:00:00");
-    date.setDate(date.getDate() - 1);
-    setCurrentDate(date.toISOString().split("T")[0]);
+    setCurrentDate(addDaysToDateString(currentDate, -1));
   };
 
   const goToNextDay = () => {
-    const date = new Date(currentDate + "T00:00:00");
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() + 1);
-    const nextDate = new Date(date);
-    nextDate.setHours(0, 0, 0, 0);
+    const today = getLocalDateString();
+    const nextDate = addDaysToDateString(currentDate, 1);
     if (nextDate <= today) {
-      setCurrentDate(date.toISOString().split("T")[0]);
+      setCurrentDate(nextDate);
     }
   };
 
-  const isToday = currentDate === new Date().toISOString().split("T")[0];
+  const isToday = currentDate === getLocalDateString();
 
   if (isInitialLoading || status === "loading") {
     return <SplashScreen />;

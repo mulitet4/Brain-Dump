@@ -101,7 +101,8 @@ export function NoteEditor({
     ],
     editorProps: {
       attributes: {
-        class: `w-full mx-auto bg-transparent border-none focus:outline-none text-lg text-foreground break-words min-h-[50px] prose prose-lg prose-invert transition-all duration-300 ease-in-out px-3 sm:px-6 py-2 sm:py-4 [&>p]:leading-6 [&_ul[data-type="taskList"]]:!my-2 [&_li[data-type="taskItem"]]:!my-0.5 [&_li[data-type="taskItem"]]:!flex [&_li[data-type="taskItem"]]:!items-start [&_li[data-type="taskItem"]>p]:!my-0 [&_li[data-type="taskItem"]>label]:!mt-0 [&_li[data-type="taskItem"]>label]:!mr-2 [&_li[data-type="taskItem"]_input[type="checkbox"]]:!mt-0.5 [&_br]:!leading-6`,
+        class:
+          'w-full mx-auto bg-transparent border-none focus:outline-none text-foreground break-words min-h-[50px] transition-all duration-300 ease-in-out [&>p]:leading-relaxed [&>p]:mb-2 [&>h1]:text-xl [&>h1]:font-semibold [&>h1]:mb-3 [&>h2]:text-lg [&>h2]:font-medium [&>h2]:mb-2 [&>ul]:list-disc [&>ul]:pl-5 [&>ol]:list-decimal [&>ol]:pl-5 [&_ul[data-type="taskList"]]:!my-2 [&_li[data-type="taskItem"]]:!my-0.5 [&_li[data-type="taskItem"]]:!flex [&_li[data-type="taskItem"]]:!items-start [&_li[data-type="taskItem"]>p]:!my-0 [&_li[data-type="taskItem"]>label]:!mt-0 [&_li[data-type="taskItem"]>label]:!mr-2 [&_li[data-type="taskItem"]_input[type="checkbox"]]:!mt-0.5 [&_br]:!leading-6',
       },
     },
     onUpdate: ({ editor }) => {
@@ -387,7 +388,7 @@ export function NoteEditor({
       <div
         id="note-editor-container"
         className={`w-full bg-transparent ${
-          isExpanded ? "max-w-4xl min-h-[80vh]" : "max-w-md max-h-[60px]"
+          isExpanded ? "max-w-2xl min-h-[80vh]" : "max-w-md max-h-[60px]"
         }`}
       >
         <div className="space-y-4">
@@ -510,9 +511,16 @@ export function NoteEditor({
                   : "opacity-0 pointer-events-none"
               }`}
             >
-              {editor && (
-                <EditorContent editor={editor} className="editor-content" />
-              )}
+              <div className="card-style">
+                <div className="p-4 sm:p-5">
+                  {editor && (
+                    <EditorContent
+                      editor={editor}
+                      className="min-h-[60vh] prose prose-sm lg:prose-base max-w-none [&_.ProseMirror]:outline-none"
+                    />
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Tags Section */}

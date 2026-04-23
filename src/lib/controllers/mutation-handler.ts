@@ -33,6 +33,7 @@
 
 import { toast } from "sonner";
 import { offlineDB, isAuthenticated, isOnline } from "./offline-db";
+import { isTauriApp } from "@/lib/tauri-commands";
 
 export type EntityType = "note" | "journal" | "dailyTasks" | "whiteboard";
 export type MutationAction = "create" | "update" | "delete";
@@ -128,8 +129,8 @@ export async function executeMutation<T>(
     toastId = toast.loading(loadingMessage);
   }
 
-  // ONLY attempt server sync if user is authenticated AND online
-  if (isAuth && isNetworkOnline) {
+  // ONLY attempt server sync if user is authenticated AND online, OR always in Tauri (local SQLite)
+  if ((isAuth && isNetworkOnline) || isTauriApp()) {
     // AUTHENTICATED + ONLINE FLOW
     try {
       // STEP 4: IMMEDIATE SERVER SYNC

@@ -11,6 +11,7 @@ import { normalizeNoteContent } from "@/lib/note-utils";
 import { toast } from "sonner";
 import { useUnifiedSearchStore } from "./unified-search-store";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
+import { TauriCommands, isTauriApp } from "@/lib/tauri-commands";
 
 /**
  * Refresh unified search cache after note mutations
@@ -103,7 +104,7 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
     }
   },
 
-  fetchNotes: async (force = false, skipServerSync = false) => {
+  fetchNotes: async (_force = false, skipServerSync = false) => {
     const state = get();
 
     try {
@@ -139,7 +140,44 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
 
       // BACKGROUND CLOUD SYNC: For authenticated online users, fetch from cloud in background
       // Skip if skipServerSync is true (when a coordinated sync like warmCache is handling it)
-      if (!skipServerSync && isAuth && isOnlineStatus) {
+      if (!skipServerSync && isTauriApp()) {
+        try {
+          // Fetch from Tauri SQLite backend (always available, always local)
+          const tauriNotes = await TauriCommands.getNotes(userId);
+          const notesForCache = tauriNotes.map((n) => ({
+            id: n.id,
+            title: n.title,
+            content: n.content,
+            tags: JSON.parse(n.tags || "[]") as string[],
+            createdAt: n.created_at,
+            updatedAt: n.updated_at,
+          }));
+
+          // Cache in Dexie for fast access
+          await offlineDB.clearAllNotesForUser(userId);
+          await offlineDB.cacheNotesFromServer(userId, notesForCache);
+
+          // Read back from Dexie to get proper OfflineNote format (camelCase, Date objects)
+          const cachedNotes = await offlineDB.getNotes(userId);
+          const cloudNotesWithTags = cachedNotes.map((note) => ({
+            ...note,
+            tags: note.tags || [],
+          }));
+
+          set({
+            notes: cloudNotesWithTags,
+            isLoading: false,
+            lastFetched: Date.now(),
+          });
+          refreshUnifiedSearch();
+        } catch (tauriError) {
+          console.warn(
+            "Tauri notes fetch failed, keeping local data:",
+            tauriError,
+          );
+          set({ isLoading: false });
+        }
+      } else if (!skipServerSync && isAuth && isOnlineStatus) {
         try {
           // Fetch from server API
           const response = await fetch("/api/notes");
@@ -265,6 +303,15 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
         },
 
         serverSync: async () => {
+          if (isTauriApp()) {
+            return TauriCommands.createNote({
+              userId,
+              title,
+              content: normalizedContent,
+              id: optimisticNote?.id,
+              tags: finalTags,
+            });
+          }
           // Sync to server - send the optimistic note's ID so server uses the same ID
           const response = await fetch("/api/notes", {
             method: "POST",
@@ -413,6 +460,15 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
         },
 
         serverSync: async () => {
+          if (isTauriApp()) {
+            return TauriCommands.updateNote({
+              noteId,
+              userId: getCurrentUserId() || "",
+              title,
+              content: normalizedContent,
+              tags,
+            });
+          }
           // Sync to server - API expects operation: "updateContent" and noteId
           const response = await fetch("/api/notes", {
             method: "PUT",
@@ -496,6 +552,10 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
         },
 
         serverSync: async () => {
+          if (isTauriApp()) {
+            const userId = getCurrentUserId() || "";
+            return TauriCommands.deleteNote(noteId, userId);
+          }
           // Sync to server - API expects `noteId` not `id`
           const response = await fetch("/api/notes", {
             method: "DELETE",
@@ -574,6 +634,14 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
         },
 
         serverSync: async () => {
+          if (isTauriApp()) {
+            const userId = getCurrentUserId() || "";
+            // No batch delete command yet — delete in parallel
+            await Promise.all(
+              noteIds.map((id) => TauriCommands.deleteNote(id, userId)),
+            );
+            return { deleted: noteIds.length };
+          }
           // Sync to server (batch delete via PUT with operation)
           const response = await fetch("/api/notes", {
             method: "PUT",
@@ -682,6 +750,13 @@ export const useOfflineNotesStore = create<OfflineNotesState>()((set, get) => ({
         },
 
         serverSync: async () => {
+          if (isTauriApp()) {
+            return TauriCommands.mergeNotes({
+              noteIds,
+              userId,
+              title: mergedTitle,
+            });
+          }
           const response = await fetch("/api/notes", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },

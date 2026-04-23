@@ -6,6 +6,9 @@ import withPWA from "next-pwa";
 
 const nextConfig = {
   reactStrictMode: true,
+  // Keep dev and production outputs separate so `next build`
+  // cannot invalidate a running `next dev` server.
+  distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   sassOptions: {
     includePaths: ["./src/styles"],
   },

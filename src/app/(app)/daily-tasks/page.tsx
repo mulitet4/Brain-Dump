@@ -23,6 +23,7 @@ import { MiniCalendar } from "@/components/shared/mini-calendar";
 import { Input } from "@/components/ui/input";
 import { useRouter, useSearchParams } from "next/navigation";
 import { SplashScreen } from "@/components/shared/splash-screen";
+import { getLocalDateString } from "@/lib/utils";
 
 /** Format date for display */
 function formatDateDisplay(dateStr: string): string {
@@ -52,7 +53,7 @@ function formatDateDisplay(dateStr: string): string {
 
 /** Get today's date string */
 function getTodayDateString(): string {
-  return new Date().toISOString().split("T")[0];
+  return getLocalDateString();
 }
 
 /** Task item */

@@ -10,6 +10,7 @@ import {
 import { useUnifiedSearchStore } from "./unified-search-store";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
 import { toast } from "sonner";
+import { addDaysToDateString, getLocalDateString } from "@/lib/utils";
 
 // Cache staleness threshold - 5 minutes
 const CACHE_STALE_THRESHOLD = 5 * 60 * 1000;
@@ -66,7 +67,7 @@ interface DailyTasksState {
  * Get today's date as YYYY-MM-DD string
  */
 function getTodayDateString(): string {
-  return new Date().toISOString().split("T")[0];
+  return getLocalDateString();
 }
 
 /**
@@ -949,9 +950,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   },
 
   goToPreviousDay: () => {
-    const currentDate = new Date(get().selectedDate);
-    currentDate.setDate(currentDate.getDate() - 1);
-    const prevDate = currentDate.toISOString().split("T")[0];
+    const prevDate = addDaysToDateString(get().selectedDate, -1);
     set({ selectedDate: prevDate });
     // Check if cache is stale before fetching
     const lastFetch = get().lastFetchedAt.get(prevDate);
@@ -963,9 +962,7 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
   },
 
   goToNextDay: () => {
-    const currentDate = new Date(get().selectedDate);
-    currentDate.setDate(currentDate.getDate() + 1);
-    const nextDate = currentDate.toISOString().split("T")[0];
+    const nextDate = addDaysToDateString(get().selectedDate, 1);
     set({ selectedDate: nextDate });
     // Check if cache is stale before fetching
     const lastFetch = get().lastFetchedAt.get(nextDate);

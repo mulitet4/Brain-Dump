@@ -1251,10 +1251,19 @@ export class OfflineDatabase extends Dexie {
   ): Promise<OfflineDailyTasks> {
     const existing = await this.getDailyTasksForDate(data.userId, data.date);
 
+    // Ensure all tasks have IDs
+    const tasksWithIds = (data.tasks || []).map((task) => {
+      if (!task.id) {
+        console.warn("[OfflineDB] Task missing ID, generating one:", task);
+        return { ...task, id: uuidv4() };
+      }
+      return task;
+    });
+
     if (existing) {
       // Update existing
       await this.dailyTasks.update(existing.id, {
-        tasks: data.tasks,
+        tasks: tasksWithIds,
         categories: data.categories,
         updatedAt: data.updatedAt ? new Date(data.updatedAt) : new Date(),
         syncStatus: "pending",
@@ -1266,7 +1275,7 @@ export class OfflineDatabase extends Dexie {
       const newData: OfflineDailyTasks = {
         id,
         date: data.date,
-        tasks: data.tasks || [],
+        tasks: tasksWithIds,
         categories: data.categories || [
           { id: "personal", name: "Personal", color: "bg-blue-400" },
           { id: "work", name: "Work", color: "bg-purple-400" },
@@ -1538,6 +1547,11 @@ export class OfflineDatabase extends Dexie {
 
       for (const dayData of allTasks) {
         const matchingTasks = dayData.tasks.filter((task) => {
+          // Skip tasks without IDs
+          if (!task || !task.id) {
+            console.warn("[OfflineDB] Task missing ID, skipping:", task);
+            return false;
+          }
           if (filters?.includeCompleted === false && task.completed) {
             return false;
           }

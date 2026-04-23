@@ -154,23 +154,32 @@ export function UnifiedSearchGrid({
     // Always use unified search results if available (empty query = show all)
     // Only fall back to notes-only if searchResults is empty AND we have notes
     if (searchResults.length > 0) {
-      return searchResults;
+      // Filter out items without valid IDs to prevent React key warnings
+      return searchResults.filter((item) => {
+        if (!item || !item.id) {
+          console.warn("[UnifiedSearch] Item missing ID, skipping:", item);
+          return false;
+        }
+        return true;
+      });
     }
 
     // Fallback: show notes if searchResults hasn't loaded yet
-    return notes.map(
-      (note): SearchableItem => ({
-        id: note.id,
-        type: "note",
-        title: note.title,
-        content: note.content,
-        preview: getContentExcerpt(note.content),
-        tags: note.tags,
-        createdAt: note.createdAt,
-        updatedAt: note.updatedAt,
-        syncStatus: note.syncStatus,
-      }),
-    );
+    return notes
+      .filter((note) => note && note.id) // Filter out notes without IDs
+      .map(
+        (note): SearchableItem => ({
+          id: note.id,
+          type: "note",
+          title: note.title,
+          content: note.content,
+          preview: getContentExcerpt(note.content),
+          tags: note.tags,
+          createdAt: note.createdAt,
+          updatedAt: note.updatedAt,
+          syncStatus: note.syncStatus,
+        }),
+      );
   }, [searchResults, notes, getContentExcerpt]);
 
   // Group items by type for section headers (optional feature)
@@ -265,6 +274,7 @@ export function UnifiedSearchGrid({
                     // Render grouped tasks as a list
                     <ul className="space-y-1">
                       {(item as TodoSearchItem).tasks
+                        .filter((task) => task && task.id) // Filter out tasks without IDs
                         .slice(0, 4)
                         .map((task) => (
                           <li
@@ -281,9 +291,14 @@ export function UnifiedSearchGrid({
                             <span className="line-clamp-1">{task.content}</span>
                           </li>
                         ))}
-                      {(item as TodoSearchItem).tasks.length > 4 && (
+                      {(item as TodoSearchItem).tasks.filter((t) => t && t.id)
+                        .length > 4 && (
                         <li className="text-muted-foreground text-[10px]">
-                          +{(item as TodoSearchItem).tasks.length - 4} more
+                          +
+                          {(item as TodoSearchItem).tasks.filter(
+                            (t) => t && t.id,
+                          ).length - 4}{" "}
+                          more
                         </li>
                       )}
                     </ul>

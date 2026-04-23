@@ -4,12 +4,48 @@ Offline-first knowledge management with guest mode support. Reference for LLM ag
 
 ## Core Principles
 
-1. **PostgreSQL = Source of Truth** (authenticated users)
-2. **Dexie (IndexedDB) = ONLY Offline Storage** (no localStorage)
+1. **SQLite (Tauri) = Source of Truth** (desktop app) OR **PostgreSQL = Source of Truth** (web/mobile)
+2. **Dexie (IndexedDB) = ONLY Web Offline Storage** (PWA/Capacitor)
 3. **Zustand = UI State ONLY** (no persist middleware)
-4. **UI Preferences = Dexie Preferences Table** (no localStorage)
-5. **Sync Queue = Offline → Online Bridge**
-6. **Guest Mode = Full Offline** (syncs on sign-in)
+4. **UI Preferences = Dexie Preferences Table** (web) OR SQLite (Tauri)
+5. **Sync Queue = Offline → Online Bridge** (web/mobile only)
+6. **Guest Mode = Full Offline** (syncs on sign-in for web)
+
+## Platform Architecture
+
+### Tauri Desktop App (Offline-First)
+
+**Data Flow:**
+
+- All data stored in local SQLite database
+- No network required after initial app install
+- Direct Rust commands via `invoke()` instead of API routes
+- Fully functional from day 1 without internet
+
+**Tech Stack:**
+
+- Frontend: Next.js (static build) OR remote web app
+- Backend: Rust (Tauri commands)
+- Database: SQLite (via sqlx)
+- No API routes, no server dependency
+
+**Location:** `src-tauri/src/database/`
+
+### Web/Mobile App (Hybrid Sync)
+
+**Data Flow:**
+
+- Dexie (IndexedDB) for offline storage
+- PostgreSQL (via API routes) for cloud sync
+- Service workers for asset caching
+- Sync queue for offline → online bridge
+
+**Tech Stack:**
+
+- Frontend: Next.js App Router
+- Backend: Next.js API Routes + Prisma
+- Database: PostgreSQL (Vercel Postgres)
+- Offline: Dexie + Service Workers
 
 ## Mutation Handler
 
@@ -189,11 +225,11 @@ export const useStore = create<State>((set, get) => ({
 ```
 src/lib/
 ├── controllers/
-│   ├── offline-db.ts          # Dexie + auth helpers
-│   ├── mutation-handler.ts    # Unified mutation logic
-│   ├── guest-migration.ts     # Guest → auth transfer
-│   ├── sync-service.ts        # Queue processor
-│   ├── notes.ts              # Server Prisma ops
+│   ├── offline-db.ts          # Dexie + auth helpers (web/mobile)
+│   ├── mutation-handler.ts    # Unified mutation logic (web/mobile)
+│   ├── guest-migration.ts     # Guest → auth transfer (web/mobile)
+│   ├── sync-service.ts        # Queue processor (web/mobile)
+│   ├── notes.ts              # Server Prisma ops (web API)
 │   ├── journal.ts
 │   ├── daily-tasks.ts
 │   └── whiteboard.ts
@@ -201,17 +237,125 @@ src/lib/
 │   ├── offline-notes-store.ts
 │   ├── journal-store.ts
 │   ├── daily-tasks-store.ts
-│   ├── whiteboard-store.ts
-│   └── preferences-store.ts   # Dexie-backed preferences
+│   └── whiteboard-store.ts
+├── tauri-commands.ts         # TypeScript wrappers for Tauri (desktop)
+└── ...
+
+src-tauri/src/
+├── database/
+│   ├── mod.rs               # Database initialization
+│   ├── schema.rs            # SQLite migrations
+│   ├── models.rs            # Rust types matching DB schema
+│   ├── notes.rs             # Notes CRUD commands
+│   ├── journal.rs           # Journal CRUD commands (TODO)
+│   ├── daily_tasks.rs       # Tasks CRUD commands (TODO)
+│   └── whiteboard.rs        # Whiteboard CRUD commands (TODO)
+├── lib.rs                   # Main Tauri setup + command registration
+└── main.rs                  # Entry point
+```
+
+## Tauri Database Schema (Desktop)
+
+**SQLite Tables:**
+
+```sql
+-- Notes table
+CREATE TABLE notes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',  -- JSON array
+    type TEXT NOT NULL DEFAULT 'NOTE',
+    source TEXT NOT NULL DEFAULT 'web',
+    audio_url TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Journal entries
+CREATE TABLE journal_entries (
+    id TEXT PRIMARY KEY,
+    date TEXT NOT NULL,  -- YYYY-MM-DD
+    content TEXT NOT NULL,
+    mood INTEGER NOT NULL DEFAULT 3,
+    tags TEXT NOT NULL DEFAULT '[]',
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, date)
+);
+
+-- Daily tasks
+CREATE TABLE daily_tasks (
+    id TEXT PRIMARY KEY,
+    date TEXT NOT NULL,
+    tasks TEXT NOT NULL DEFAULT '[]',  -- JSON array
+    categories TEXT NOT NULL DEFAULT '[]',
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, date)
+);
+
+-- Whiteboards
+CREATE TABLE whiteboards (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    thumbnail TEXT,
+    user_id TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT 'web',
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    grid_enabled INTEGER NOT NULL DEFAULT 1,
+    canvas_offset_x REAL NOT NULL DEFAULT 0,
+    canvas_offset_y REAL NOT NULL DEFAULT 0,
+    items TEXT NOT NULL DEFAULT '[]',  -- JSON array
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+```
+
+## Tauri Commands (Desktop)
+
+**Notes:**
+
+- `get_notes(user_id)` → `Note[]`
+- `create_note(user_id, title, content, id?, tags?)` → `Note`
+- `update_note(note_id, user_id, title, content, tags?)` → `Note`
+- `delete_note(note_id, user_id)` → `bool`
+- `merge_notes(note_ids, user_id, title?)` → `Note`
+
+**Usage in TypeScript:**
+
+```typescript
+import { TauriCommands, isTauriApp } from "@/lib/tauri-commands";
+
+if (isTauriApp()) {
+  // Use Tauri commands (desktop)
+  const notes = await TauriCommands.getNotes(userId);
+} else {
+  // Use API routes (web/mobile)
+  const res = await fetch("/api/notes");
+  const notes = await res.json();
+}
+```
+
+│ ├── offline-notes-store.ts
+│ ├── journal-store.ts
+│ ├── daily-tasks-store.ts
+│ ├── whiteboard-store.ts
+│ └── preferences-store.ts # Dexie-backed preferences
 └── types/
-    └── search.ts
+└── search.ts
 
 src/app/api/
 ├── notes/route.ts
 ├── journal/route.ts
 ├── daily-tasks/route.ts
 └── whiteboards/route.ts
-```
+
+````
 
 ## Unified Search
 
@@ -232,7 +376,7 @@ search: async (query) => {
 
   return results; // { type, title, content, ... }
 };
-```
+````
 
 ## Whiteboard Module
 

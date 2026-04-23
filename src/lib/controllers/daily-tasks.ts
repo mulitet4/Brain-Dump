@@ -143,8 +143,20 @@ export async function saveDailyTasks(
   const targetDate = date || getTodayDateString();
   const title = `Tasks - ${targetDate}`;
 
+  // Ensure all tasks have IDs before saving
+  const tasksWithIds = tasks.map((task) => {
+    if (!task.id) {
+      console.warn("[DailyTasks] Task missing ID, generating one:", task);
+      return {
+        ...task,
+        id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+      };
+    }
+    return task;
+  });
+
   const metadata = {
-    tasks,
+    tasks: tasksWithIds,
     categories: categories || DEFAULT_CATEGORIES,
   } as unknown as Prisma.InputJsonValue;
 
@@ -160,7 +172,7 @@ export async function saveDailyTasks(
     const updated = await prisma.note.update({
       where: { id: existing.id },
       data: {
-        content: `${tasks.length} tasks`,
+        content: `${tasksWithIds.length} tasks`,
         metadata,
         updatedAt: new Date(),
       },
@@ -173,7 +185,7 @@ export async function saveDailyTasks(
       userId,
       type: NoteType.TODO,
       title,
-      content: `${tasks.length} tasks`,
+      content: `${tasksWithIds.length} tasks`,
       date: targetDate,
       tags: [],
       metadata,

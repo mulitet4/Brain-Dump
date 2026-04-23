@@ -11,6 +11,7 @@
 
 # next.js
 /.next/
+/.next-dev/
 /out/
 
 # React Email
@@ -44,3 +45,10 @@ next-env.d.ts
 # src/app/debug/
 # src/lib/controllers/debug.ts
 # src/app/api/debug/
+
+# Tauri / Rust
+/src-tauri/target/
+/src-tauri/gen/
+*.db
+*.db-shm
+*.db-wal

@@ -278,7 +278,20 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
           : null;
 
       if (!userId) {
-        console.warn("[UnifiedSearch] No userId found, skipping cache load");
+        if (process.env.NODE_ENV === "development") {
+          console.warn("[UnifiedSearch] No userId found, skipping cache load");
+        }
+        // Mark as initialized with empty data so repeated calls are short-circuited
+        set({
+          cachedData: {
+            notes: [],
+            whiteboards: [],
+            journals: [],
+            todos: [],
+            lastLoadedAt: Date.now(),
+          },
+          isInitialized: true,
+        });
         return;
       }
 
@@ -364,13 +377,22 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       }));
 
       const todos: TodoSearchItem[] = offlineTasks.map((dayData) => {
-        const completedCount = dayData.tasks.filter((t) => t.completed).length;
+        // Filter out tasks without IDs to prevent rendering issues
+        const validTasks = dayData.tasks.filter((t) => {
+          if (!t || !t.id) {
+            console.warn("[UnifiedSearch] Task missing ID, skipping:", t);
+            return false;
+          }
+          return true;
+        });
+
+        const completedCount = validTasks.filter((t) => t.completed).length;
         return {
           id: `todo-${dayData.date}`,
           type: "todo" as const,
           title: dayData.date,
-          content: dayData.tasks.map((t) => t.content).join(" • "),
-          preview: dayData.tasks
+          content: validTasks.map((t) => t.content).join(" • "),
+          preview: validTasks
             .slice(0, 3)
             .map((t) => t.content)
             .join(" • "),
@@ -378,7 +400,7 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
           createdAt: new Date(dayData.date),
           updatedAt: new Date(dayData.date),
           date: dayData.date,
-          tasks: dayData.tasks.map((task) => ({
+          tasks: validTasks.map((task) => ({
             id: task.id,
             content: task.content,
             completed: task.completed,
@@ -386,9 +408,9 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
             categoryId: task.categoryId,
           })),
           completedCount,
-          totalCount: dayData.tasks.length,
+          totalCount: validTasks.length,
           completed:
-            completedCount === dayData.tasks.length && dayData.tasks.length > 0,
+            completedCount === validTasks.length && validTasks.length > 0,
         };
       });
 
@@ -490,11 +512,10 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
     const filters = state.activeFilters;
     const cached = state.cachedData;
 
-    // If no cache, trigger async load and return
+    // If no cache, trigger async load and return empty results (no recursive call)
     if (!cached) {
-      get()
-        .loadCache()
-        .then(() => get().searchLocal(query));
+      void get().loadCache();
+      set({ results: [] });
       return;
     }
 
@@ -631,6 +652,12 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
         await get().loadCache();
       }
 
+      // If cache still null after loadCache (shouldn't happen now, but guard anyway)
+      if (!get().cachedData) {
+        set({ results: [], isSearching: false });
+        return;
+      }
+
       // Use local search for instant results
       get().searchLocal(searchQuery);
 
@@ -682,7 +709,10 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
                 get()
                   .loadCache()
                   .then(() => {
-                    get().searchLocal(searchQuery);
+                    // Only search if cache was populated
+                    if (get().cachedData) {
+                      get().searchLocal(searchQuery);
+                    }
                   });
               })
               .finally(() => {

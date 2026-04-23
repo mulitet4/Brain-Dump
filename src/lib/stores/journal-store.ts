@@ -8,6 +8,7 @@ import {
 } from "@/lib/controllers/offline-db";
 import { useUnifiedSearchStore } from "./unified-search-store";
 import { executeMutation } from "@/lib/controllers/mutation-handler";
+import { getLocalDateString } from "@/lib/utils";
 
 export interface JournalEntry {
   id: string;
@@ -59,7 +60,7 @@ interface JournalState {
  * Get today's date as YYYY-MM-DD string
  */
 function getTodayDateString(): string {
-  return new Date().toISOString().split("T")[0];
+  return getLocalDateString();
 }
 
 /**

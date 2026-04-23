@@ -268,10 +268,10 @@ export class SyncService {
         await offlineDB.deleteWhiteboard(entityId);
         break;
       case "journal":
-        await offlineDB.journalEntries.delete(entityId);
+        await offlineDB.journal.where("date").equals(entityId).delete();
         break;
       case "dailyTasks":
-        await offlineDB.dailyTasks.delete(entityId);
+        await offlineDB.dailyTasks.where("date").equals(entityId).delete();
         break;
     }
   }
@@ -457,10 +457,37 @@ export class SyncService {
   private async resolveJournalConflict(journalId: string, localJournal: any) {
     try {
       // Fetch the server version
-      const response = await fetch(`/api/journal/${journalId}`);
+      const date = localJournal.date || journalId;
+      const response = await fetch(
+        `/api/journal?date=${encodeURIComponent(date)}`,
+      );
       if (!response.ok) throw new Error("Failed to fetch server journal");
 
       const serverJournal = await response.json();
+
+      // No server entry yet, so local version should be pushed upstream
+      if (!serverJournal) {
+        const createResponse = await fetch("/api/journal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            date: localJournal.date,
+            content: localJournal.content,
+            mood: localJournal.mood,
+            tags: localJournal.tags,
+          }),
+        });
+
+        if (!createResponse.ok) {
+          throw new Error(`Failed to create local journal on server`);
+        }
+
+        await offlineDB.journal.update(localJournal.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
+        return;
+      }
 
       const localDate = new Date(
         localJournal.updatedAt || localJournal.createdAt,
@@ -474,14 +501,18 @@ export class SyncService {
         console.log(
           `Journal ${journalId} conflict: Server is newer, using server version`,
         );
-        await offlineDB.journalEntries.put(serverJournal);
+        await offlineDB.journal.put({
+          ...serverJournal,
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
       } else if (localDate > serverDate) {
         // Local is newer - push local version (upstream)
         console.log(
           `Journal ${journalId} conflict: Local is newer, pushing to server`,
         );
-        const updateResponse = await fetch(`/api/journal/${journalId}`, {
-          method: "PUT",
+        const updateResponse = await fetch("/api/journal", {
+          method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             date: localJournal.date,
@@ -494,9 +525,18 @@ export class SyncService {
         if (!updateResponse.ok) {
           throw new Error(`Failed to push local journal to server`);
         }
+
+        await offlineDB.journal.update(localJournal.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
       } else {
         // Dates are equal, just use local
         console.log(`Journal ${journalId} conflict: Dates equal`);
+        await offlineDB.journal.update(localJournal.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
       }
     } catch (error) {
       console.error(
@@ -530,7 +570,13 @@ export class SyncService {
         console.log(
           `Daily tasks ${taskId} conflict: Server is newer, using server version`,
         );
-        await offlineDB.dailyTasks.put(serverTasks);
+        await offlineDB.cacheTasksFromServer(localTasks.userId, [
+          {
+            date: localTasks.date,
+            tasks: serverTasks.tasks || [],
+            categories: serverTasks.categories || [],
+          },
+        ]);
       } else if (localDate > serverDate) {
         // Local is newer - push local version (upstream)
         console.log(
@@ -549,9 +595,18 @@ export class SyncService {
         if (!updateResponse.ok) {
           throw new Error(`Failed to push local tasks to server`);
         }
+
+        await offlineDB.dailyTasks.update(localTasks.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
       } else {
         // Dates are equal, just use local
         console.log(`Daily tasks ${taskId} conflict: Dates equal`);
+        await offlineDB.dailyTasks.update(localTasks.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
       }
     } catch (error) {
       console.error(
@@ -610,7 +665,9 @@ export class SyncService {
   }
 
   private async syncJournal(action: string, journalId: string, data?: any) {
-    const localJournal = await offlineDB.journalEntries.get(journalId);
+    const localJournal =
+      (await offlineDB.journal.where("date").equals(journalId).first()) ||
+      (await offlineDB.journal.get(journalId));
 
     switch (action) {
       case "create":
@@ -618,6 +675,10 @@ export class SyncService {
           try {
             const serverJournal =
               await this.createJournalOnServer(localJournal);
+            await offlineDB.journal.update(localJournal.id, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
             console.log(`Journal ${journalId} created on server`);
           } catch (error: any) {
             // If journal already exists, handle conflict resolution
@@ -637,26 +698,42 @@ export class SyncService {
             data || localJournal,
             localJournal,
           );
+          await offlineDB.journal.update(localJournal.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
           console.log(`Journal ${journalId} updated on server`);
         }
         break;
 
       case "delete":
         await this.deleteJournalOnServer(journalId);
-        await offlineDB.journalEntries.delete(journalId);
+        const deletedByDate = await offlineDB.journal
+          .where("date")
+          .equals(journalId)
+          .delete();
+        if (deletedByDate === 0) {
+          await offlineDB.journal.delete(journalId);
+        }
         console.log(`Journal ${journalId} deleted on server`);
         break;
     }
   }
 
   private async syncDailyTasks(action: string, taskId: string, data?: any) {
-    const localTasks = await offlineDB.dailyTasks.get(taskId);
+    const localTasks =
+      (await offlineDB.dailyTasks.where("date").equals(taskId).first()) ||
+      (await offlineDB.dailyTasks.get(taskId));
 
     switch (action) {
       case "create":
         if (localTasks) {
           try {
             const serverTasks = await this.createDailyTasksOnServer(localTasks);
+            await offlineDB.dailyTasks.update(localTasks.id, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
             console.log(`Daily tasks ${taskId} created on server`);
           } catch (error: any) {
             // If daily tasks already exist, handle conflict resolution
@@ -676,13 +753,23 @@ export class SyncService {
             data || localTasks,
             localTasks,
           );
+          await offlineDB.dailyTasks.update(localTasks.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
           console.log(`Daily tasks ${taskId} updated on server`);
         }
         break;
 
       case "delete":
         await this.deleteDailyTasksOnServer(taskId);
-        await offlineDB.dailyTasks.delete(taskId);
+        const deletedByDate = await offlineDB.dailyTasks
+          .where("date")
+          .equals(taskId)
+          .delete();
+        if (deletedByDate === 0) {
+          await offlineDB.dailyTasks.delete(taskId);
+        }
         console.log(`Daily tasks ${taskId} deleted on server`);
         break;
     }
@@ -694,23 +781,19 @@ export class SyncService {
         await offlineDB.notes.update(item.entityId, { syncStatus: "conflict" });
         break;
       case "whiteboard":
-        // For whiteboards, we could add a conflict flag if needed
-        // For now, just log - whiteboards don't have syncStatus field
-        console.warn(
-          `Whiteboard ${item.entityId} has sync conflict after ${item.maxRetries} retries`,
-        );
+        await offlineDB.whiteboards.update(item.entityId, {
+          syncStatus: "conflict",
+        });
         break;
       case "journal":
-        // Same for journal entries - log the conflict
-        console.warn(
-          `Journal ${item.entityId} has sync conflict after ${item.maxRetries} retries`,
-        );
+        await offlineDB.journal.where("date").equals(item.entityId).modify({
+          syncStatus: "conflict",
+        });
         break;
       case "dailyTasks":
-        // Same for daily tasks - log the conflict
-        console.warn(
-          `Daily tasks ${item.entityId} has sync conflict after ${item.maxRetries} retries`,
-        );
+        await offlineDB.dailyTasks.where("date").equals(item.entityId).modify({
+          syncStatus: "conflict",
+        });
         break;
       default:
         console.warn(
@@ -880,20 +963,36 @@ export class SyncService {
    */
   private async checkAndResolveJournalSync(item: SyncQueue): Promise<void> {
     try {
-      const response = await fetch(`/api/journal/${item.entityId}`);
+      const localJournal =
+        (await offlineDB.journal.where("date").equals(item.entityId).first()) ||
+        (await offlineDB.journal.get(item.entityId));
+
+      if (!localJournal) {
+        await offlineDB.syncQueue.delete(item.id!);
+        return;
+      }
+
+      const response = await fetch(
+        `/api/journal?date=${encodeURIComponent(localJournal.date)}`,
+      );
 
       if (response.status === 404) {
-        // Journal doesn't exist on server - create it
-        const localJournal = await offlineDB.journalEntries.get(item.entityId);
-        if (localJournal) {
-          await this.createJournalOnServer(localJournal);
-        }
+        await this.createJournalOnServer(localJournal);
+        await offlineDB.journal.update(localJournal.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
       } else if (response.ok) {
         // Journal exists - check for conflicts
         const serverJournal = await response.json();
-        const localJournal = await offlineDB.journalEntries.get(item.entityId);
 
-        if (localJournal) {
+        if (!serverJournal) {
+          await this.createJournalOnServer(localJournal);
+          await offlineDB.journal.update(localJournal.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
+        } else {
           const localDate = new Date(
             localJournal.updatedAt || localJournal.createdAt,
           );
@@ -903,11 +1002,15 @@ export class SyncService {
 
           if (serverDate > localDate) {
             // Use server version
-            await offlineDB.journalEntries.put(serverJournal);
+            await offlineDB.journal.put({
+              ...serverJournal,
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
           } else if (localDate > serverDate) {
             // Push local version
-            await fetch(`/api/journal/${item.entityId}`, {
-              method: "PUT",
+            await fetch("/api/journal", {
+              method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 date: localJournal.date,
@@ -916,8 +1019,17 @@ export class SyncService {
                 tags: localJournal.tags,
               }),
             });
+
+            await offlineDB.journal.update(localJournal.id, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
+          } else {
+            await offlineDB.journal.update(localJournal.id, {
+              syncStatus: "synced",
+              lastSyncedAt: new Date(),
+            });
           }
-          // If dates equal, local is already correct
         }
       } else {
         throw new Error(`Server error: ${response.status}`);
@@ -935,7 +1047,11 @@ export class SyncService {
    */
   private async checkAndResolveDailyTasksSync(item: SyncQueue): Promise<void> {
     try {
-      const localTasks = await offlineDB.dailyTasks.get(item.entityId);
+      const localTasks =
+        (await offlineDB.dailyTasks
+          .where("date")
+          .equals(item.entityId)
+          .first()) || (await offlineDB.dailyTasks.get(item.entityId));
       if (!localTasks) {
         // Local tasks deleted, remove from queue
         await offlineDB.syncQueue.delete(item.id!);
@@ -961,7 +1077,13 @@ export class SyncService {
 
         if (serverDate > localDate) {
           // Use server version
-          await offlineDB.dailyTasks.put(serverTasks);
+          await offlineDB.cacheTasksFromServer(localTasks.userId, [
+            {
+              date: localTasks.date,
+              tasks: serverTasks.tasks || [],
+              categories: serverTasks.categories || [],
+            },
+          ]);
         } else if (localDate > serverDate) {
           // Push local version
           await fetch("/api/daily-tasks", {
@@ -972,6 +1094,16 @@ export class SyncService {
               categories: localTasks.categories,
               date: localTasks.date,
             }),
+          });
+
+          await offlineDB.dailyTasks.update(localTasks.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
+        } else {
+          await offlineDB.dailyTasks.update(localTasks.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
           });
         }
         // If dates equal, local is already correct
@@ -1149,23 +1281,17 @@ export class SyncService {
     localJournal?: any,
   ) {
     try {
-      // First try to update the journal entry
-      const response = await fetch(`/api/journal/${journalId}`, {
-        method: "PUT",
+      // Journal API upserts by date via POST
+      const response = await fetch("/api/journal", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          date: updates.date,
+          date: updates.date || journalId,
           content: updates.content,
           mood: updates.mood,
           tags: updates.tags,
         }),
       });
-
-      // If the journal doesn't exist on the server (404), don't create - that's a conflict
-      if (!response.ok && response.status === 404) {
-        console.log(`Journal ${journalId} not found on server, cannot update`);
-        throw new Error(`Journal ${journalId} not found on server`);
-      }
 
       if (!response.ok) {
         throw new Error(`Server error: ${response.status}`);
@@ -1179,9 +1305,12 @@ export class SyncService {
   }
 
   private async deleteJournalOnServer(journalId: string) {
-    const response = await fetch(`/api/journal/${journalId}`, {
-      method: "DELETE",
-    });
+    const response = await fetch(
+      `/api/journal?date=${encodeURIComponent(journalId)}`,
+      {
+        method: "DELETE",
+      },
+    );
 
     if (!response.ok) {
       throw new Error(`Server error: ${response.status}`);
@@ -1237,7 +1366,9 @@ export class SyncService {
 
   private async deleteDailyTasksOnServer(taskId: string) {
     // For daily tasks, we delete all tasks for a specific date
-    const localTask = await offlineDB.dailyTasks.get(taskId);
+    const localTask =
+      (await offlineDB.dailyTasks.where("date").equals(taskId).first()) ||
+      (await offlineDB.dailyTasks.get(taskId));
     if (!localTask) return;
 
     const response = await fetch("/api/daily-tasks", {

@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ElegantButton } from "@/components/shared/elegant-button";
+import { getLocalDateString } from "@/lib/utils";
 
 /** Get days in month */
 function getDaysInMonth(year: number, month: number): number {
@@ -68,13 +69,12 @@ export function MiniCalendar({
   // Memoize today's date to avoid recreating on every render
   const todayDate = useMemo(() => {
     const now = new Date();
+    const todayStr = getLocalDateString(now);
     return {
-      str: now.toISOString().split("T")[0],
+      str: todayStr,
       month: now.getMonth(),
       year: now.getFullYear(),
-      timestamp: new Date(
-        now.toISOString().split("T")[0] + "T23:59:59",
-      ).getTime(),
+      timestamp: new Date(todayStr + "T23:59:59").getTime(),
     };
   }, []);
 
