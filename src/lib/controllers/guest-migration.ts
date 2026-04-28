@@ -209,20 +209,28 @@ export async function migrateGuestDataToUser(
       console.error(`[GuestMigration] ${errorMsg}`);
     }
 
-    // 7. Clean up guest ID from localStorage
-    try {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("guestUserId");
-        console.log(`[GuestMigration] Removed guestUserId from localStorage`);
-      }
-    } catch (error) {
-      const errorMsg = `Failed to remove guestUserId: ${error instanceof Error ? error.message : "Unknown error"}`;
-      result.errors.push(errorMsg);
-      console.error(`[GuestMigration] ${errorMsg}`);
-    }
+    // Mark success only when all migration steps completed without errors.
+    result.success = result.errors.length === 0;
 
-    // Mark as successful if we migrated at least something and have no critical errors
-    result.success = result.migrated.total > 0 || result.errors.length === 0;
+    // 7. Clean up guest ID from localStorage only after full success.
+    // If anything failed, keep guest ID so migration can retry safely.
+    if (result.success) {
+      try {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("guestUserId");
+          console.log(`[GuestMigration] Removed guestUserId from localStorage`);
+        }
+      } catch (error) {
+        const errorMsg = `Failed to remove guestUserId: ${error instanceof Error ? error.message : "Unknown error"}`;
+        result.errors.push(errorMsg);
+        result.success = false;
+        console.error(`[GuestMigration] ${errorMsg}`);
+      }
+    } else {
+      console.warn(
+        `[GuestMigration] Migration had errors; keeping guestUserId for retry`,
+      );
+    }
 
     console.log(`[GuestMigration] Migration complete:`, result);
     return result;

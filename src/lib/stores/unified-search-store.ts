@@ -15,7 +15,7 @@ import type {
 // ============================================
 
 /** Debounce delay for search input (ms) */
-const SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_DEBOUNCE_MS = 200;
 
 /** Cache staleness threshold - 10 minutes (increased from 5 for fewer API calls) */
 const CACHE_STALE_THRESHOLD_MS = 10 * 60 * 1000;
@@ -123,6 +123,7 @@ interface UnifiedSearchState {
   refreshCache: (
     userId: string,
     type?: "notes" | "journal" | "tasks" | "whiteboards",
+    syncRemote?: boolean,
   ) => Promise<void>;
   /** Optimistic UI update - remove item from results immediately */
   removeItemOptimistically: (
@@ -740,7 +741,14 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
   },
 
   clearSearch: () => {
-    set({ query: "", results: [], activeFilters: {} });
+    set({ query: "", activeFilters: {} });
+
+    // Recompute immediately from local cache so clearing search doesn't flicker.
+    if (get().cachedData) {
+      get().searchLocal("");
+    } else {
+      set({ results: [] });
+    }
   },
 
   addRecentSearch: (query: string) => {
@@ -763,6 +771,7 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
   refreshCache: async (
     userId: string,
     type?: "notes" | "journal" | "tasks" | "whiteboards",
+    syncRemote = false,
   ) => {
     const isOnline = typeof navigator !== "undefined" && navigator.onLine;
 
@@ -777,8 +786,8 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       get().searchLocal(currentQuery);
     }
 
-    if (!isOnline) {
-      // Offline: Dexie-first load above is enough
+    if (!isOnline || !syncRemote) {
+      // Local-first refresh is enough for mutation-driven UI updates.
       return;
     }
 

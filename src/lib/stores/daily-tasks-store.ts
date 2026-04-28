@@ -232,6 +232,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           categories: [],
           userId,
         });
+
+        // Keep unified search in sync with local-first optimistic changes.
+        refreshUnifiedSearch();
       },
 
       revertUpdate: async () => {
@@ -265,10 +268,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       },
 
       cacheKeys: [taskDate],
-
-      onSuccess: () => {
-        refreshUnifiedSearch();
-      },
 
       showLoadingToast: false, // Don't show loading for quick actions
       showSuccessToast: false, // Don't spam on every add
@@ -314,6 +313,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           categories: [],
           userId,
         });
+
+        // Keep unified search in sync with local-first optimistic changes.
+        refreshUnifiedSearch();
       },
 
       revertUpdate: async () => {
@@ -353,10 +355,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       },
 
       cacheKeys: [task.date],
-
-      onSuccess: () => {
-        refreshUnifiedSearch();
-      },
 
       showLoadingToast: false,
       showSuccessToast: false,
@@ -418,6 +416,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
           categories: [],
           userId,
         });
+
+        // Keep unified search in sync with local-first optimistic changes.
+        refreshUnifiedSearch();
       },
 
       revertUpdate: async () => {
@@ -472,10 +473,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       cacheKeys: [task.date],
 
-      onSuccess: () => {
-        refreshUnifiedSearch();
-      },
-
       showLoadingToast: false,
       showSuccessToast: false,
       showErrorToast: true,
@@ -523,6 +520,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
             userId,
           });
         }
+
+        // Keep unified search in sync with local-first optimistic changes.
+        refreshUnifiedSearch();
       },
 
       revertUpdate: async () => {
@@ -565,10 +565,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       cacheKeys: [task.date],
 
-      onSuccess: () => {
-        refreshUnifiedSearch();
-      },
-
       showLoadingToast: true,
       showSuccessToast: true,
       showErrorToast: true,
@@ -601,6 +597,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
         // Delete from Dexie immediately for offline persistence
         await offlineDB.deleteDailyTasks(userId, date);
+
+        // Keep unified search in sync with local-first optimistic changes.
+        refreshUnifiedSearch();
       },
 
       revertUpdate: async () => {
@@ -639,10 +638,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       },
 
       cacheKeys: [date],
-
-      onSuccess: () => {
-        refreshUnifiedSearch();
-      },
 
       showLoadingToast: true,
       showSuccessToast: true,
@@ -702,6 +697,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
             userId,
           });
         }
+
+        // Keep unified search in sync with local-first optimistic changes.
+        refreshUnifiedSearch();
       },
 
       revertUpdate: async () => {
@@ -756,10 +754,6 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       },
 
       cacheKeys: [targetDate],
-
-      onSuccess: () => {
-        refreshUnifiedSearch();
-      },
 
       showLoadingToast: true,
       showSuccessToast: true,

@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/images/logo.png";
 import { Input } from "@/components/ui/input";
@@ -39,7 +38,7 @@ export function MainHeader({
         }`}
       >
         <div className="h-8 w-8 space-x-2 flex items-center opacity-70 hover:opacity-80 cursor-pointer transition-all">
-          <Image className="rounded-lg" src={Logo} alt="Brain Dump Logo" />
+          <img className="rounded-lg" src={Logo.src} alt="Brain Dump Logo" />
           <span>bd.</span>
         </div>
       </div>

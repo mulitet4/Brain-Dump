@@ -149,38 +149,17 @@ export function UnifiedSearchGrid({
     return stripped.substring(0, maxLength) + "...";
   }, []);
 
-  // Combine and deduplicate results - use unified search results (includes all types)
+  // Always render from unified search results to avoid data-source switching churn.
   const displayItems = useMemo(() => {
-    // Always use unified search results if available (empty query = show all)
-    // Only fall back to notes-only if searchResults is empty AND we have notes
-    if (searchResults.length > 0) {
-      // Filter out items without valid IDs to prevent React key warnings
-      return searchResults.filter((item) => {
-        if (!item || !item.id) {
-          console.warn("[UnifiedSearch] Item missing ID, skipping:", item);
-          return false;
-        }
-        return true;
-      });
-    }
-
-    // Fallback: show notes if searchResults hasn't loaded yet
-    return notes
-      .filter((note) => note && note.id) // Filter out notes without IDs
-      .map(
-        (note): SearchableItem => ({
-          id: note.id,
-          type: "note",
-          title: note.title,
-          content: note.content,
-          preview: getContentExcerpt(note.content),
-          tags: note.tags,
-          createdAt: note.createdAt,
-          updatedAt: note.updatedAt,
-          syncStatus: note.syncStatus,
-        }),
-      );
-  }, [searchResults, notes, getContentExcerpt]);
+    // Filter out items without valid IDs to prevent React key warnings.
+    return searchResults.filter((item) => {
+      if (!item || !item.id) {
+        console.warn("[UnifiedSearch] Item missing ID, skipping:", item);
+        return false;
+      }
+      return true;
+    });
+  }, [searchResults]);
 
   // Group items by type for section headers (optional feature)
   const groupedByType = useMemo(() => {
