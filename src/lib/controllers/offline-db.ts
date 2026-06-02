@@ -458,6 +458,13 @@ export class OfflineDatabase extends Dexie {
       .first();
 
     if (existing) {
+      // If an item is created then deleted before sync, drop it entirely.
+      // This prevents stale creates from being replayed on another device.
+      if (existing.action === "create" && action === "delete") {
+        await this.syncQueue.delete(existing.id!);
+        return;
+      }
+
       // Update existing queue item instead of creating duplicate
       // Keep the original action if it's a create (to ensure server gets create not update)
       // Otherwise use the new action (update/delete takes precedence)
@@ -749,9 +756,42 @@ export class OfflineDatabase extends Dexie {
         color: string;
         icon?: string;
       }>;
+      createdAt?: Date | string;
+      updatedAt?: Date | string;
     }>,
+    options?: {
+      /**
+       * When true, remove local synced dates missing from this server snapshot range.
+       * This prevents resurrecting tasks deleted on other devices.
+       */
+      pruneMissingDates?: boolean;
+      pruneRange?: {
+        startDate: string;
+        endDate: string;
+      };
+    },
   ): Promise<void> {
     await this.transaction("rw", this.dailyTasks, async () => {
+      if (options?.pruneMissingDates && options.pruneRange) {
+        const { startDate, endDate } = options.pruneRange;
+        const serverDates = new Set(tasksData.map((d) => d.date));
+
+        const existingInRange = await this.dailyTasks
+          .where("userId")
+          .equals(userId)
+          .and((dt) => dt.date >= startDate && dt.date <= endDate)
+          .toArray();
+
+        for (const localDay of existingInRange) {
+          // Preserve unsynced/conflicted local data until resolved.
+          if (localDay.syncStatus !== "synced") continue;
+
+          if (!serverDates.has(localDay.date)) {
+            await this.dailyTasks.delete(localDay.id);
+          }
+        }
+      }
+
       for (const dayData of tasksData) {
         // Use compound key lookup
         const existing = await this.dailyTasks
@@ -766,8 +806,12 @@ export class OfflineDatabase extends Dexie {
             tasks: dayData.tasks || [],
             categories: dayData.categories || [],
             userId,
-            createdAt: existing?.createdAt || new Date(),
-            updatedAt: new Date(),
+            createdAt:
+              existing?.createdAt ||
+              (dayData.createdAt ? new Date(dayData.createdAt) : new Date()),
+            updatedAt: dayData.updatedAt
+              ? new Date(dayData.updatedAt)
+              : new Date(),
             syncStatus: "synced",
           });
         }

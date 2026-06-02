@@ -560,6 +560,28 @@ export class SyncService {
 
       const serverTasks = await response.json();
 
+      if (!serverTasks) {
+        // Server entry is missing: recreate from local if local still has tasks,
+        // otherwise keep local deletion.
+        if ((localTasks.tasks || []).length > 0) {
+          await this.createDailyTasksOnServer(localTasks);
+        } else {
+          const deletedByDate = await offlineDB.dailyTasks
+            .where("date")
+            .equals(localTasks.date)
+            .delete();
+          if (deletedByDate === 0) {
+            await offlineDB.dailyTasks.delete(localTasks.id);
+          }
+        }
+
+        await offlineDB.dailyTasks.update(localTasks.id, {
+          syncStatus: "synced",
+          lastSyncedAt: new Date(),
+        });
+        return;
+      }
+
       const localDate = new Date(localTasks.updatedAt || localTasks.createdAt);
       const serverDate = new Date(
         serverTasks.updatedAt || serverTasks.createdAt,
@@ -1058,6 +1080,20 @@ export class SyncService {
         return;
       }
 
+      if (item.action === "delete") {
+        // Delete actions should converge to deletion regardless of timestamps.
+        await this.deleteDailyTasksOnServer(item.entityId);
+        const deletedByDate = await offlineDB.dailyTasks
+          .where("date")
+          .equals(localTasks.date)
+          .delete();
+        if (deletedByDate === 0) {
+          await offlineDB.dailyTasks.delete(localTasks.id);
+        }
+        await offlineDB.syncQueue.delete(item.id!);
+        return;
+      }
+
       const response = await fetch(
         `/api/daily-tasks?date=${encodeURIComponent(localTasks.date)}`,
       );
@@ -1068,6 +1104,18 @@ export class SyncService {
       } else if (response.ok) {
         // Tasks exist - check for conflicts
         const serverTasks = await response.json();
+
+        if (!serverTasks) {
+          // Missing on server while we still have local data: recreate from local.
+          await this.createDailyTasksOnServer(localTasks);
+          await offlineDB.dailyTasks.update(localTasks.id, {
+            syncStatus: "synced",
+            lastSyncedAt: new Date(),
+          });
+          await offlineDB.syncQueue.delete(item.id!);
+          return;
+        }
+
         const localDate = new Date(
           localTasks.updatedAt || localTasks.createdAt,
         );

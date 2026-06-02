@@ -190,6 +190,12 @@ async function backgroundSyncTasks(userId: string): Promise<
   Array<{
     id: string;
     date: string;
+    categories?: Array<{
+      id: string;
+      name: string;
+      color: string;
+      icon?: string;
+    }>;
     tasks: Array<{
       id: string;
       content: string;
@@ -197,6 +203,8 @@ async function backgroundSyncTasks(userId: string): Promise<
       createdAt: number;
       completedAt?: number;
     }>;
+    createdAt?: Date | string;
+    updatedAt?: Date | string;
   }>
 > {
   try {
@@ -211,7 +219,12 @@ async function backgroundSyncTasks(userId: string): Promise<
     if (response.ok) {
       const tasksData = await response.json();
       if (Array.isArray(tasksData)) {
-        offlineDB.cacheTasksFromServer(userId, tasksData).catch(console.error);
+        offlineDB
+          .cacheTasksFromServer(userId, tasksData, {
+            pruneMissingDates: true,
+            pruneRange: { startDate, endDate },
+          })
+          .catch(console.error);
         return tasksData;
       }
     }
@@ -460,13 +473,11 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
 
     try {
       // Check which caches are stale and fetch in parallel
-      const [notesStale, journalStale, tasksStale, whiteboardsStale] =
-        await Promise.all([
-          offlineDB.isCacheStale("notes", userId),
-          offlineDB.isCacheStale("journal", userId),
-          offlineDB.isCacheStale("tasks", userId),
-          offlineDB.isCacheStale("whiteboards", userId),
-        ]);
+      const [notesStale, journalStale, whiteboardsStale] = await Promise.all([
+        offlineDB.isCacheStale("notes", userId),
+        offlineDB.isCacheStale("journal", userId),
+        offlineDB.isCacheStale("whiteboards", userId),
+      ]);
 
       const syncPromises: Promise<unknown>[] = [];
 
@@ -476,9 +487,8 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
       if (journalStale) {
         syncPromises.push(backgroundSyncJournal(userId));
       }
-      if (tasksStale) {
-        syncPromises.push(backgroundSyncTasks(userId));
-      }
+      // Always revalidate tasks on warm cache to quickly propagate deletes across devices.
+      syncPromises.push(backgroundSyncTasks(userId));
       if (whiteboardsStale) {
         syncPromises.push(backgroundSyncWhiteboards(userId));
       }
@@ -673,17 +683,17 @@ export const useUnifiedSearchStore = create<UnifiedSearchState>((set, get) => ({
             "notes" | "journal" | "tasks" | "whiteboards"
           > = [];
 
-          const [notesStale, journalStale, tasksStale, whiteboardsStale] =
+          const [notesStale, journalStale, whiteboardsStale] =
             await Promise.all([
               offlineDB.isCacheStale("notes", userId),
               offlineDB.isCacheStale("journal", userId),
-              offlineDB.isCacheStale("tasks", userId),
               offlineDB.isCacheStale("whiteboards", userId),
             ]);
 
           if (notesStale) staleTypes.push("notes");
           if (journalStale) staleTypes.push("journal");
-          if (tasksStale) staleTypes.push("tasks");
+          // Revalidate tasks every sync cycle so remote deletions are reflected promptly.
+          staleTypes.push("tasks");
           if (whiteboardsStale) staleTypes.push("whiteboards");
 
           // Trigger background sync without blocking

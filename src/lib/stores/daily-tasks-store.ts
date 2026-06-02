@@ -489,12 +489,15 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
     const tasksForDate = get().tasks.filter(
       (t) => t.date === task.date && t.id !== id,
     );
+    const shouldDeleteEntireDate = tasksForDate.length === 0;
 
     await executeMutation({
       entityType: "dailyTasks",
       entityId: task.date,
-      action: "delete",
-      data: { taskId: id, date: task.date },
+      action: shouldDeleteEntireDate ? "delete" : "update",
+      data: shouldDeleteEntireDate
+        ? { date: task.date, deleteAll: true }
+        : { tasks: tasksForDate, date: task.date },
 
       optimisticUpdate: async () => {
         // Update UI state immediately
@@ -554,10 +557,20 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       },
 
       serverSync: async () => {
+        if (shouldDeleteEntireDate) {
+          const response = await fetch("/api/daily-tasks", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ date: task.date, deleteAll: true }),
+          });
+          if (!response.ok) throw new Error("Failed to delete task");
+          return response.json();
+        }
+
         const response = await fetch("/api/daily-tasks", {
-          method: "DELETE",
+          method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ taskId: id, date: task.date }),
+          body: JSON.stringify({ tasks: tasksForDate, date: task.date }),
         });
         if (!response.ok) throw new Error("Failed to delete task");
         return response.json();
@@ -1056,8 +1069,30 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
 
       const data = await response.json();
 
+      const hasServerEntry = data && typeof data === "object";
+
+      if (!hasServerEntry) {
+        // Server has no row for this date anymore (deleted on another device).
+        // Remove local tasks for this date so old data cannot reappear.
+        const localTasksOtherDates = state.tasks.filter((t) => t.date !== date);
+        const newLastFetchedAt = new Map(state.lastFetchedAt);
+        newLastFetchedAt.set(date, Date.now());
+
+        set({
+          tasks: localTasksOtherDates,
+          isSyncing: false,
+          lastSyncedAt: Date.now(),
+          syncError: null,
+          lastFetchedAt: newLastFetchedAt,
+        });
+
+        const userId = getCurrentUserId();
+        await offlineDB.deleteDailyTasks(userId, date);
+        return;
+      }
+
       // Server data is the source of truth - simply use it
-      const serverTasks: DailyTask[] = (data.tasks || []).map(
+      const serverTasks: DailyTask[] = ((data as any).tasks || []).map(
         (t: Omit<DailyTask, "date">) => ({
           ...t,
           date: date,
@@ -1089,8 +1124,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
       const userId = getCurrentUserId();
       await offlineDB.cacheTasksFromServer(userId, [
         {
+          id: (data as any).id,
           date,
-          tasks: (data.tasks || []).map((t: any) => ({
+          tasks: ((data as any).tasks || []).map((t: any) => ({
             id: t.id,
             content: t.content,
             completed: t.completed,
@@ -1098,7 +1134,9 @@ export const useDailyTasksStore = create<DailyTasksState>()((set, get) => ({
             completedAt: t.completedAt,
             categoryId: t.categoryId,
           })),
-          categories: data.categories,
+          categories: (data as any).categories,
+          createdAt: (data as any).createdAt,
+          updatedAt: (data as any).updatedAt,
         },
       ]);
     } catch (error) {
