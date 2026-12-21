@@ -49,8 +49,8 @@ export const siteConfig = {
   name: "Brain Dump",
   description:
     "Your Brain Has Too Many Tabs Open. Offload clutter. Review later. Zero setup. Built for chaotic minds.",
-  url: "https://aryanbuilds.com",
-  author: "Aryan Builds",
+  url: "https://bd.aaryanbuilds.com",
+  author: "Aaryan Builds",
   social: {
     twitter: "@mulitet4",
     github: "mulitet4",
